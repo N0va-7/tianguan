@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -74,7 +75,8 @@ func runDoctorChecks() []checkResult {
 	checks = append(checks, checkResult{Name: "home", OK: true, Detail: paths.Home})
 
 	// 2. config.json valid (created with defaults when absent)
-	if _, err := config.Load(paths.Config); err != nil {
+	var cfg config.Config
+	if cfg, err = config.Load(paths.Config); err != nil {
 		checks = append(checks, checkResult{
 			Name: "config", OK: false, Detail: err.Error(),
 			FixHint: "fix or delete " + paths.Config,
@@ -84,16 +86,18 @@ func runDoctorChecks() []checkResult {
 	}
 
 	// 3. secrets store + permissions
+	var secretStore *secrets.Store
 	if err := secrets.PermError(paths.Secrets); err != nil {
 		checks = append(checks, checkResult{
 			Name: "secrets", OK: false, Detail: err.Error(),
 			FixHint: "chmod 600 " + paths.Secrets,
 		})
-	} else if _, err := secrets.Open(paths.Secrets); err != nil {
+	} else if opened, err := secrets.Open(paths.Secrets); err != nil {
 		checks = append(checks, checkResult{
 			Name: "secrets", OK: false, Detail: err.Error(),
 		})
 	} else {
+		secretStore = opened
 		checks = append(checks, checkResult{Name: "secrets", OK: true, Detail: paths.Secrets})
 	}
 
@@ -137,6 +141,38 @@ func runDoctorChecks() []checkResult {
 			Name: "workflows", OK: true, Detail: fmt.Sprintf("%d workflow definitions", len(registry.List())),
 		})
 	}
+
+	// 7. threat-intel provider configuration. Absence is not a failure: the
+	// fast path still works and returns unknown, but a configured provider with
+	// a missing secret is a real misconfiguration.
+	configured := len(cfg.Intel.Providers)
+	active := 0
+	missing := []string{}
+	for name, providerCfg := range cfg.Intel.Providers {
+		key := providerCfg.APIKey
+		if key == "" {
+			missing = append(missing, name+": no api_key")
+			continue
+		}
+		if strings.HasPrefix(key, secrets.RefPrefix) {
+			if secretStore == nil {
+				missing = append(missing, name+": secrets unavailable")
+				continue
+			}
+			if _, ok := secretStore.Resolve(key); !ok {
+				missing = append(missing, name+": missing "+key)
+				continue
+			}
+		}
+		active++
+	}
+	intelCheck := checkResult{Name: "intel", OK: true, Detail: fmt.Sprintf("%d/%d intel providers active", active, configured)}
+	if len(missing) > 0 {
+		intelCheck.OK = false
+		intelCheck.Detail = strings.Join(missing, "; ")
+		intelCheck.FixHint = "set the referenced key with tianguan secret set, or remove the provider from config.json"
+	}
+	checks = append(checks, intelCheck)
 
 	return checks
 }

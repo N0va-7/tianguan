@@ -23,3 +23,8 @@ Never print or commit secret values. `tianguan secret list` must only show secre
 ## Workflow smoke tests
 
 M4+ workflow validation should exercise the embedded `sample-playbook` through an isolated server home: `test-node`, manual run, webhook trigger, cron trigger, and SSE `workflow:*` events. Do not print API tokens while validating.
+
+
+## Alert/intel/syslog smoke tests
+
+M5+ validation should use an isolated `TIANGUAN_HOME` plus a local mock HTTP server for VirusTotal/ThreatBook `base_url`; do not require real vendor keys. Exercise the built-in `alert-triage` syslog UDP path, then verify `alert list`, `intel lookup --refresh`, `ioc correlate`, and `alert stats` through the remote CLI. Never print API tokens while validating.

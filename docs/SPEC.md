@@ -263,6 +263,7 @@ base:`http://127.0.0.1:7717/api`(默认端口 **7717**,config `server.port` 可�
 | GET `/alert?severity&verdict&ioc&case_id&unhandled&limit&offset` | 查询(`unhandled=1` = verdict IS NULL) |
 | GET `/alert/{id}` | 详情含 iocs、关联 |
 | POST `/alert` | 手工录入(等价 webhook 直写,`{raw, fields?, severity?, title?}`) |
+| GET `/alert/stats` | 总数/unhandled/severity/verdict/source 聚合 |
 | GET `/intel/{type}/{value}?refresh=1` | type: ip\|domain\|hash\|url → 合并 Verdict 列表(每 provider 一条) |
 | GET `/ioc/{value}/correlate` | 跨 intel_cache+alert_iocs+case 的关联报告 |
 
@@ -437,6 +438,25 @@ agent: agent list|show|reload
 
 **禁止**:无文件/网络/os 访问(沙箱);需 IO 一律走 tool(权限受控)。
 
+### 5.3 syslog trigger inputs
+
+`type: syslog` 的 trigger 必须提供 `listen: host:port`;`protocol` 为 `udp|tcp`(默认 udp),`format` 为 `auto|raw|rfc3164|rfc5424`(默认 auto)。TCP V1 使用换行分帧;UDP 每个 datagram 一条消息。解析失败不会丢消息,按 `raw` 处理。
+
+注入 workflow inputs 的关键字段:
+
+| key | 说明 |
+|---|---|
+| `raw` / `message` | 原始报文 / 解析出的消息正文(无法解析时相同) |
+| `format` | `rfc3164|rfc5424|raw` |
+| `severity` | 按平台枚举映射的初判:critical/high/medium/low/info |
+| `syslog_priority/syslog_facility/syslog_severity/syslog_severity_text` | 原始 syslog priority/facility/severity 数值与名称 |
+| `hostname/app_name/proc_id/msg_id` | 可解析的 syslog 元数据 |
+| `occurred_at/received_at` | 报文声称时间(若可解析)/平台接收时间,RFC3339 |
+| `remote_addr` | 对端地址 |
+| `iocs` | 本地提取出的 `[{type,value}]`;首个同类型 IOC 同时放在 `ip/domain/hash/url` 键 |
+
+内置 `alert-triage` playbook 默认监听 `127.0.0.1:5514/udp`,链路为 normalize → branch → intel_lookup → alerts_write。
+
 ---
 
 ## 6. 情报与 verdict 契约
@@ -494,7 +514,8 @@ agent: agent list|show|reload
 | `workflow.node` | `{run_id, workflow_id, node_id, seq, status, duration_ms, error?}`;channel 同 `workflow.run` |
 | `case.event` | case_events 行 |
 | `task.status` | `{task_id, status}` |
-| `alert.new` | alert 摘要 |
+| `alert.new` | alert 摘要;channel: `alert` |
+| `intel.lookup` | `{ioc, merged, providers, result_count}`;channel: `intel` |
 | `ssh.exec` | `{host, caller, exit_code, duration_ms}`(无命令原文,只 digest) |
 | `heartbeat` | SSE 保活,15s |
 
@@ -521,7 +542,7 @@ tool_result: {"call_id","success","output":..., "error"?}
     "litellm":   {"type": "openai-compatible", "base_url": "http://127.0.0.1:4000",
                   "api_key": "secret://litellm.key"}
   },
-  "intel": {"cache_ttl_hours": 24, "providers": {"virustotal": {"api_key": "secret://vt.key"},
+  "intel": {"cache_ttl_hours": 24, "providers": {"virustotal": {"api_key": "secret://vt.key", "base_url": "https://www.virustotal.com/api/v3"},
                                                  "threatbook": {"api_key": "secret://tb.key"}}},
   "limits": {"max_steps": 40, "session_concurrency": 8, "tool_output_bytes": 51200},
   "ssh": {"dial_timeout_s": 10, "global_concurrency": 10}

@@ -51,7 +51,11 @@ func New(services *runtime.Services) *Server {
 	emit := srv.hub.PublishWorkflow
 	services.WorkflowEngine.Emit = emit
 	services.WorkflowService.Emit = emit
+	srv.installSecurityEventHooks()
 	services.WorkflowScheduler.Reload(services.WorkflowsSnapshot().SnapshotMap())
+	if services.SyslogManager != nil {
+		services.SyslogManager.Reload(services.WorkflowsSnapshot().SnapshotMap())
+	}
 	services.WorkflowScheduler.Start()
 	return srv
 }
@@ -75,6 +79,9 @@ func (s *Server) Close() {
 		s.taskMu.Unlock()
 		for _, cancel := range cancels {
 			cancel()
+		}
+		if s.services.SyslogManager != nil {
+			s.services.SyslogManager.Close()
 		}
 		if s.services.WorkflowScheduler != nil {
 			s.services.WorkflowScheduler.Close()
@@ -128,6 +135,13 @@ func (s *Server) Handler() http.Handler {
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
 		mux.HandleFunc(method+" /api/workflow/", s.requireAuth(s.handleWorkflowSubroutes))
 	}
+
+	mux.HandleFunc("GET /api/alert", s.requireAuth(s.handleListAlerts))
+	mux.HandleFunc("POST /api/alert", s.requireAuth(s.handleCreateAlert))
+	mux.HandleFunc("GET /api/alert/stats", s.requireAuth(s.handleAlertStats))
+	mux.HandleFunc("GET /api/alert/{id}", s.requireAuth(s.handleGetAlert))
+	mux.HandleFunc("GET /api/intel/", s.requireAuth(s.handleIntelSubroutes))
+	mux.HandleFunc("GET /api/ioc/", s.requireAuth(s.handleIOCSubroutes))
 
 	mux.HandleFunc("GET /api/task", s.requireAuth(s.handleListTasks))
 	mux.HandleFunc("GET /api/task/{id}", s.requireAuth(s.handleGetTask))

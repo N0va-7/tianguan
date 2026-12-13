@@ -58,6 +58,9 @@ func rootCmd() *cobra.Command {
 		taskCmd(),
 		eventsCmd(),
 		workflowCmd(),
+		alertCmd(),
+		intelCmd(),
+		iocCmd(),
 	)
 	return root
 }

@@ -1,0 +1,115 @@
+{
+  "name": "alert-triage",
+  "description": "Syslog/webhook alert intake: normalize, enrich the first extracted IP through cached threat intel, and write the structured alert.",
+  "start": "normalize",
+  "permission_mode": "acceptEdits",
+  "nodes": [
+    {
+      "id": "normalize",
+      "type": "starlark",
+      "timeout_s": 5,
+      "code": "def first_ipv4(text):\n    for token in text.replace(',', ' ').replace(';', ' ').split():\n        candidate = token.strip('[](){}<>.,;')\n        parts = candidate.split('.')\n        if len(parts) != 4:\n            continue\n        valid = True\n        for part in parts:\n            if len(part) == 0 or len(part) > 3:\n                valid = False\n                break\n            for ch in part.elems():\n                if ch < '0' or ch > '9':\n                    valid = False\n                    break\n            if not valid:\n                break\n            if int(part) > 255:\n                valid = False\n                break\n        if valid:\n            return candidate\n    return ''\n\nmessage = inputs.get('message', '') or inputs.get('raw', '')\nraw = inputs.get('raw', message)\nip = inputs.get('ip', '') or first_ipv4(message)\nseverity = inputs.get('severity', '') or 'info'\nfields = {\n  'hostname': inputs.get('hostname', ''),\n  'app_name': inputs.get('app_name', ''),\n  'remote_addr': inputs.get('remote_addr', ''),\n  'syslog_severity': inputs.get('syslog_severity_text', ''),\n  'format': inputs.get('format', '')\n}\noutputs['message'] = message\noutputs['raw'] = raw\noutputs['ip'] = ip\noutputs['has_ip'] = True if ip else False\noutputs['severity'] = severity\noutputs['occurred_at'] = inputs.get('occurred_at', '')\noutputs['source'] = inputs.get('source', 'syslog')\noutputs['fields'] = fields"
+    },
+    {
+      "id": "ip_gate",
+      "type": "branch",
+      "select_key": "has_ip"
+    },
+    {
+      "id": "enrich",
+      "type": "tool",
+      "tool_name": "intel_lookup",
+      "tool_args": {
+        "type": "ip",
+        "value": "${ip}"
+      },
+      "output_key": "intel",
+      "timeout_s": 30
+    },
+    {
+      "id": "persist",
+      "type": "starlark",
+      "join": true,
+      "timeout_s": 10,
+      "code": "intel = inputs.get('intel', {})\nmerged = intel.get('merged', {}) if intel else {}\nverdict = merged.get('verdict', 'unknown') if merged else 'unknown'\nmessage = inputs.get('message', '')\ntitle = '[syslog] ' + message[:100]\nfields = inputs.get('fields', {})\nwrite = tool.run('alerts_write', alerts=[{\n  'source': inputs.get('source', 'syslog'),\n  'occurred_at': inputs.get('occurred_at', ''),\n  'severity': inputs.get('severity', 'info'),\n  'title': title,\n  'raw': inputs.get('raw', message),\n  'fields': fields,\n  'verdict': verdict\n}])\noutputs['write'] = write\noutputs['verdict'] = verdict\nids = write.get('ids', [])\noutputs['alert_id'] = ids[0] if ids else ''"
+    }
+  ],
+  "edges": [
+    {
+      "from": "normalize",
+      "to": "ip_gate",
+      "order": 0,
+      "mapping": {
+        "message": "message",
+        "raw": "raw",
+        "ip": "ip",
+        "has_ip": "has_ip",
+        "severity": "severity",
+        "occurred_at": "occurred_at",
+        "source": "source",
+        "fields": "fields"
+      }
+    },
+    {
+      "from": "ip_gate",
+      "to": "enrich",
+      "order": 0,
+      "label": "true",
+      "mapping": {
+        "message": "message",
+        "raw": "raw",
+        "ip": "ip",
+        "severity": "severity",
+        "occurred_at": "occurred_at",
+        "source": "source",
+        "fields": "fields"
+      }
+    },
+    {
+      "from": "ip_gate",
+      "to": "persist",
+      "order": 1,
+      "label": "",
+      "mapping": {
+        "message": "message",
+        "raw": "raw",
+        "ip": "ip",
+        "severity": "severity",
+        "occurred_at": "occurred_at",
+        "source": "source",
+        "fields": "fields"
+      }
+    },
+    {
+      "from": "enrich",
+      "to": "persist",
+      "order": 0,
+      "mapping": {
+        "message": "message",
+        "raw": "raw",
+        "ip": "ip",
+        "severity": "severity",
+        "occurred_at": "occurred_at",
+        "source": "source",
+        "fields": "fields",
+        "intel": "intel"
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "type": "manual"
+    },
+    {
+      "type": "webhook"
+    },
+    {
+      "type": "syslog",
+      "listen": "127.0.0.1:5514",
+      "protocol": "udp",
+      "format": "auto",
+      "max_parallel": 5,
+      "queue_size": 500
+    }
+  ]
+}

@@ -250,7 +250,7 @@ func workflowCmd() *cobra.Command {
 
 	cmd.AddCommand(&cobra.Command{
 		Use:   "listeners",
-		Short: "List syslog listener state (empty until M5)",
+		Short: "List syslog listener state",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cli, err := newRemoteClient()

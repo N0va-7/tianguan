@@ -51,7 +51,7 @@
 | AD-1 | 单 binary、单进程、单 SQLite 文件 | 个人使用规模,运维心智成本最低 |
 | AD-2 | CLI 默认是薄 API client,`--local` 才内嵌运行时 | 一条数据通路,行为一致;`--local` 仅调试便利 |
 | AD-3 | 告警接入 = **workflow 触发器**,不落独立 ingest 服务 | 借鉴 flocks:syslog/webhook 消息即 workflow 输入,处理逻辑用户可编程 |
-| AD-4 | 告警落库由 workflow 经内建 `alerts.write` 完成 | 平台无默认政策,playbook 决定一切 |
+| AD-4 | 告警落库由 workflow 经内建 `alerts_write` 完成 | 平台无默认政策,playbook 决定一切 |
 | AD-5 | workflow 脚本节点用 **Starlark**(starlark-go 内嵌) | 真沙箱、无外部依赖;`python` 子进程节点为可选逃生门 |
 | AD-6 | litellm 以服务接入,即 openai-compatible 端点类型 | Go 里 litellm 是 proxy 不是库 |
 | AD-7 | 快路径(intel/alert 查询)不过 LLM,直连存储/缓存 | 外部 Agent 高频调用必须毫秒级 |
@@ -82,12 +82,12 @@ tianguan/
 │   ├── agent/                   # YAML 模型、registry、热加载、prompt builder、委派
 │   ├── tool/                    # 注册表 + 内建工具组
 │   │   ├── registry.go  context.go  result.go  permission.go  truncate.go
-│   │   └── builtin/ file.go  bash.go  grep.go  web.go  intel.go  alert.go
-│   │             case.go  ssh.go  workflowtool.go  skill.go  agent.go
+│   │   └── builtin/ file.go  bash.go  grep.go  web.go  agent.go
+│   │             (alert/intel 工具在 runtime/security.go 装配,case/ssh/workflow/skill 后续里程碑)
 │   ├── provider/                # LLM 抽象与实现
 │   ├── workflow/                # 模型/引擎/starlark/触发器/执行存储
 │   ├── ingest/                  # syslog 监听与解析(独立于 workflow,被触发器调用)
-│   ├── alerts/                  # 告警库读写服务
+│   ├── alert/                   # 告警库读写、IOC 提取与检索
 │   ├── intel/                   # VT/微步客户端、缓存、统一 verdict
 │   ├── kase/                    # 研判档案(case 是 Go 关键字,包名用 kase)
 │   ├── host/                    # 主机清单 + SSH 执行器
@@ -336,10 +336,10 @@ syslog trigger 配置(在 workflow.json triggers 中):
   {type: syslog, listen: "0.0.0.0:5514", protocol: udp|tcp, format: auto}
 ```
 
-- **listener**:udp 每 datagram 一条;tcp 按行分帧;解析 RFC3164/RFC5424(auto 嗅探),产出 `{raw, ts, host, tag, severity, facility, message}`。
+- **listener**:udp 每 datagram 一条;tcp 按行分帧;解析 RFC3164/RFC5424(auto 嗅探),产出 `{raw,message,format,occurred_at,hostname,app_name,severity,syslog_*}`;无法解析时按 raw 保留。listener 同时本地提取 `iocs` 与首个 `ip/domain/hash/url` 快捷字段。
 - **链路**:listener → 该 workflow 的有界队列 → worker 池 → `run(workflow, inputs=parsed)`。
 - **生命周期**:随服务启动按所有 workflow trigger 配置拉起;配置变更(经 API 保存 workflow)触发对应 listener 重启;状态可查 `tianguan workflow listeners`。
-- 溢出丢弃聚合计数,周期写日志 + 事件。
+- 溢出丢弃聚合计数;workflow service 同时发 `workflow.run` dropped 事件。
 - Kafka:P2 预留——抽象 `Source` 接口(listener 循环 + decode + enqueue)。
 
 ### 3.8 alerts(告警库)
@@ -480,11 +480,10 @@ api_tokens(id, name, token_hash, created_at, last_used_at)
 ```
 EDR/syslog → listener(udp:5514) → parse → enqueue
   → worker: run workflow "alert-triage"(inputs=parsed syslog)
-     node1(starlark): 提取 ip/hash/domain → outputs.iocs
-     node2(tool intel_lookup ×N): 富化(缓存命中则毫秒级)
-     node3(llm): 综合研判(verdict 契约)
-     node4(starlark): tool.run("alerts_write", ...) 落库
-     node5(branch): severity>=high → node6 tool case_create 建案
+     node1(starlark): normalize 输入并选择首个已提取 IP
+     node2(branch/tool intel_lookup): 富化(缓存命中则毫秒级;未配 provider 返回 unknown)
+     node3(starlark): tool.run("alerts_write", ...) 落库
+     后续 playbook 可加 llm 研判与 case_create(M6)
   → bus: alert.new / workflow.node 事件,SSE/CLI 可见
 tianguan alert list --output-format json   ← 你看结果
 ```

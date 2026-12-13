@@ -150,7 +150,7 @@
 |---|---|---|
 | F3.1 | **webhook 触发**:`POST /api/workflow/{id}/trigger`,带 token,body 即输入 | P0 |
 | F3.2 | **syslog 监听**:workflow trigger 声明 udp/tcp 端口;解析 RFC3164/5424;每消息触发一次运行;有界队列+溢出丢弃计数 | P0(Kafka P2) |
-| F3.3 | **告警库**:SQLite `alerts` 表;workflow 节点通过内建能力 `alerts.write` 落库;`alerts` 查询 API/CLI/工具三通道 | P0 |
+| F3.3 | **告警库**:SQLite `alerts` 表;workflow 节点通过内建能力 `alerts_write` 落库;`alerts` 查询 API/CLI/工具三通道 | P0 |
 | F3.4 | IOC 提取与索引:告警入库存 ip/domain/hash 索引,支撑 `ioc_correlate` | P1 |
 | F3.5 | 告警去重/降噪(同 IOC 聚合、MinHash 类) | P2 |
 

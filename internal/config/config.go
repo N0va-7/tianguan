@@ -40,7 +40,8 @@ type IntelConfig struct {
 }
 
 type IntelProviderConfig struct {
-	APIKey string `json:"api_key,omitempty"`
+	APIKey  string `json:"api_key,omitempty"`
+	BaseURL string `json:"base_url,omitempty"`
 }
 
 type LimitsConfig struct {

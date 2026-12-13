@@ -60,8 +60,7 @@ func (s *Server) handleGetWorkflow(w http.ResponseWriter, r *http.Request) {
 		"runtime": map[string]any{
 			"queue":     s.services.WorkflowService.QueueState(id),
 			"scheduler": s.services.WorkflowScheduler.State(id),
-			// Syslog listeners are intentionally empty until M5.
-			"listeners": []any{},
+			"listeners": s.services.SyslogManager.StatusForWorkflow(id),
 		},
 	})
 }
@@ -247,9 +246,8 @@ func (s *Server) handleTestWorkflowNode(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleWorkflowListeners(w http.ResponseWriter, r *http.Request) {
-	// Syslog listeners are M5. Returning a successful empty list keeps the API
-	// shape stable for CLI/external agents.
-	writeJSON(w, http.StatusOK, map[string]any{"items": []any{}, "total": 0})
+	items := s.services.SyslogManager.Status()
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
 }
 
 // handleWorkflowSubroutes dispatches the workflow subtree manually. The SPEC

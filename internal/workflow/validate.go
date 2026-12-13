@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"fmt"
+	"net"
 	"regexp"
 	"sort"
 	"strings"
@@ -115,7 +116,11 @@ func Validate(w *Workflow) []string {
 	}
 	for i, trig := range w.Triggers {
 		switch trig.Type {
-		case "manual", "webhook", "syslog":
+		case "manual", "webhook":
+		case "syslog":
+			if err := validateSyslogTrigger(trig.Listen, trig.Protocol, trig.Format); err != nil {
+				errs = append(errs, fmt.Sprintf("trigger %d syslog %v", i, err))
+			}
 		case "cron":
 			if strings.TrimSpace(trig.Schedule) == "" {
 				errs = append(errs, fmt.Sprintf("trigger %d cron schedule is required", i))
@@ -129,6 +134,26 @@ func Validate(w *Workflow) []string {
 		}
 	}
 	return errs
+}
+
+func validateSyslogTrigger(listen, protocol, format string) error {
+	if strings.TrimSpace(listen) == "" {
+		return fmt.Errorf("listen is required")
+	}
+	if _, _, err := net.SplitHostPort(listen); err != nil {
+		return fmt.Errorf("listen must be host:port: %v", err)
+	}
+	switch strings.ToLower(protocol) {
+	case "", "udp", "tcp":
+	default:
+		return fmt.Errorf("protocol must be udp|tcp")
+	}
+	switch strings.ToLower(format) {
+	case "", "auto", "raw", "rfc3164", "rfc5424":
+	default:
+		return fmt.Errorf("format must be auto|raw|rfc3164|rfc5424")
+	}
+	return nil
 }
 
 func validateNode(node Node) []string {

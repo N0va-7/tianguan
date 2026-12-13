@@ -57,7 +57,7 @@ type Trigger struct {
 	Inputs      map[string]any `json:"inputs,omitempty"`
 	MaxParallel int            `json:"max_parallel,omitempty"`
 	QueueSize   int            `json:"queue_size,omitempty"`
-	// Syslog fields are parsed now so configs round-trip, but listeners are M5.
+	// Syslog listener trigger fields.
 	Listen   string `json:"listen,omitempty"`
 	Protocol string `json:"protocol,omitempty"`
 	Format   string `json:"format,omitempty"`

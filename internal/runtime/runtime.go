@@ -8,9 +8,13 @@ import (
 	"fmt"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"tianguan/internal/agent"
+	"tianguan/internal/alert"
 	"tianguan/internal/config"
+	"tianguan/internal/ingest"
+	"tianguan/internal/intel"
 	"tianguan/internal/provider"
 	"tianguan/internal/secrets"
 	"tianguan/internal/session"
@@ -37,6 +41,10 @@ type Services struct {
 	WorkflowEngine    *workflow.Engine
 	WorkflowService   *workflow.Service
 	WorkflowScheduler *workflow.Scheduler
+	Alerts            *alert.Store
+	Intel             *intel.Service
+	IntelWarnings     []string
+	SyslogManager     *ingest.SyslogManager
 	workflowMu        sync.RWMutex
 }
 
@@ -89,11 +97,19 @@ func OpenLocal(workdir string) (*Services, error) {
 		return nil, err
 	}
 	workflowStore := workflow.NewStore(db)
+	alertStore := alert.NewStore(db)
+	intelProviders, intelWarnings := intel.BuildProviders(cfg.Intel, secretStore, nil)
+	intelService := intel.NewService(intel.NewCacheStore(db), intelProviders, time.Duration(cfg.Intel.CacheTTLHours)*time.Hour)
 
 	s := &Services{
 		Paths: paths, Config: cfg, Workdir: absWorkdir, DB: db, Secrets: secretStore,
 		Agents: agentRegistry, Tools: toolRegistry, Session: sessionStore,
 		Workflows: workflowRegistry, WorkflowStore: workflowStore,
+		Alerts: alertStore, Intel: intelService, IntelWarnings: intelWarnings,
+	}
+	if err := s.registerSecurityTools(); err != nil {
+		db.Close()
+		return nil, err
 	}
 	runner := session.NewRunner(sessionStore, agentRegistry, toolRegistry, s.ProviderFor)
 	runner.Runtime = s
@@ -113,6 +129,7 @@ func OpenLocal(workdir string) (*Services, error) {
 	}
 	s.WorkflowEngine = engine
 	s.WorkflowService = workflow.NewService(workflowStore, engine, nil)
+	s.SyslogManager = ingest.NewSyslogManager(s.WorkflowService)
 	s.WorkflowScheduler = workflow.NewScheduler(s.WorkflowService)
 	return s, nil
 }
@@ -120,6 +137,9 @@ func OpenLocal(workdir string) (*Services, error) {
 func (s *Services) Close() error {
 	if s.WorkflowScheduler != nil {
 		s.WorkflowScheduler.Close()
+	}
+	if s.SyslogManager != nil {
+		s.SyslogManager.Close()
 	}
 	if s.WorkflowService != nil {
 		s.WorkflowService.Close()
@@ -208,6 +228,9 @@ func (s *Services) ReplaceWorkflows(registry *workflow.Registry) {
 	s.workflowMu.Unlock()
 	if s.WorkflowScheduler != nil {
 		s.WorkflowScheduler.Reload(registry.SnapshotMap())
+	}
+	if s.SyslogManager != nil {
+		s.SyslogManager.Reload(registry.SnapshotMap())
 	}
 }
 
