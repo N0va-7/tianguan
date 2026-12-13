@@ -20,7 +20,7 @@ func (s *Services) Delegate(ctx context.Context, tc *tool.Context, req tool.Dele
 	if tc == nil {
 		return nil, fmt.Errorf("missing tool context")
 	}
-	target, ok := s.Agents.Get(req.Agent)
+	target, ok := s.AgentsSnapshot().Get(req.Agent)
 	if !ok {
 		return tool.ErrorResult(fmt.Errorf("delegation target %q is not a registered agent", req.Agent)), nil
 	}

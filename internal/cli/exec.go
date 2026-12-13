@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,7 +47,8 @@ func execCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVarP(&ef.workdir, "workdir", "C", "", "working directory for tools and session affinity")
+	f.StringVar(&ef.workdir, "workdir", "", "working directory for tools and session affinity")
+	f.StringVarP(&ef.workdir, "cd", "C", "", "alias for --workdir")
 	f.StringVar(&ef.model, "model", "", "override model as provider/model")
 	f.StringVar(&ef.agent, "agent", "sentinel", "agent name")
 	f.StringVar(&ef.sessionID, "session", "", "continue an existing session ID")
@@ -60,7 +60,7 @@ func execCmd() *cobra.Command {
 	f.StringArrayVar(&ef.disallowedTools, "disallowed-tools", nil, "tool glob to deny (repeatable or comma-separated)")
 	f.IntVar(&ef.maxSteps, "max-steps", 0, "maximum model/tool loop steps (default from config, initially 40)")
 	f.Float64Var(&ef.maxBudget, "max-budget", 0, "maximum estimated LLM cost in USD")
-	f.BoolVar(&ef.wait, "wait", true, "wait for completion; asynchronous tasks arrive with the API server in M3")
+	f.BoolVar(&ef.wait, "wait", true, "wait for completion; with --wait=false return a server task_id for polling")
 	f.StringVarP(&ef.outputFile, "output", "o", "", "write final text to file")
 	f.BoolVar(&ef.local, "local", false, "run embedded local runtime instead of connecting to a server")
 	return cmd
@@ -68,30 +68,17 @@ func execCmd() *cobra.Command {
 
 func runExec(cmd *cobra.Command, args []string, ef execFlags) error {
 	if !ef.local {
-		return fmt.Errorf("remote exec is not available before M3; use --local")
+		return runRemoteExec(cmd, args, ef)
 	}
 	if !ef.wait {
-		return fmt.Errorf("--wait=false requires the task queue/API server (M3); use --wait")
+		return fmt.Errorf("--wait=false requires the API server; use remote mode or --wait")
 	}
 	if ef.sessionID != "" && ef.last {
 		return fmt.Errorf("--session and --last are mutually exclusive")
 	}
-	prompt := ""
-	if len(args) == 1 {
-		prompt = args[0]
-	} else {
-		stat, err := os.Stdin.Stat()
-		if err != nil {
-			return err
-		}
-		if stat.Mode()&os.ModeCharDevice != 0 {
-			return fmt.Errorf("prompt argument required when stdin is a terminal")
-		}
-		data, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			return err
-		}
-		prompt = strings.TrimSpace(string(data))
+	prompt, err := readPromptArgument(args)
+	if err != nil {
+		return err
 	}
 	if strings.TrimSpace(prompt) == "" {
 		return fmt.Errorf("prompt must not be empty")

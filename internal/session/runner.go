@@ -2,6 +2,10 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -27,6 +31,7 @@ type Runner struct {
 
 	mu       sync.Mutex
 	runLocks map[string]*sync.Mutex
+	agentMu  sync.RWMutex
 }
 
 type RunOptions struct {
@@ -63,6 +68,12 @@ func NewRunner(store *Store, agents *agent.Registry, tools *tool.Registry, provi
 	}
 }
 
+func (r *Runner) SetAgents(agents *agent.Registry) {
+	r.agentMu.Lock()
+	r.Agents = agents
+	r.agentMu.Unlock()
+}
+
 func (r *Runner) lockFor(sessionID string) *sync.Mutex {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -78,11 +89,14 @@ func (r *Runner) lockFor(sessionID string) *sync.Mutex {
 }
 
 func (r *Runner) Run(ctx context.Context, sessionID, prompt string, opts RunOptions) (*RunResult, error) {
+	r.agentMu.RLock()
+	agents := r.Agents
+	r.agentMu.RUnlock()
 	sess, err := r.Store.Get(sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("load session: %w", err)
 	}
-	def, ok := r.Agents.Get(sess.Agent)
+	def, ok := agents.Get(sess.Agent)
 	if !ok {
 		return nil, fmt.Errorf("agent %q not found", sess.Agent)
 	}
@@ -125,8 +139,12 @@ func (r *Runner) Run(ctx context.Context, sessionID, prompt string, opts RunOpti
 	}
 	emit(opts.Emit, "session.status", map[string]any{"session_id": sessionID, "status": StatusBusy, "usage": usage})
 	finish := func() {
-		_ = r.Store.SetStatus(sessionID, StatusIdle, usage)
-		emit(opts.Emit, "session.status", map[string]any{"session_id": sessionID, "status": StatusIdle, "usage": usage})
+		finalStatus := StatusIdle
+		if errors.Is(ctx.Err(), context.Canceled) {
+			finalStatus = StatusAborted
+		}
+		_ = r.Store.SetStatus(sessionID, finalStatus, usage)
+		emit(opts.Emit, "session.status", map[string]any{"session_id": sessionID, "status": finalStatus, "usage": usage})
 	}
 	defer finish()
 
@@ -145,7 +163,7 @@ func (r *Runner) Run(ctx context.Context, sessionID, prompt string, opts RunOpti
 		}
 		req := &provider.ChatRequest{
 			Model:          model,
-			System:         agent.BuildSystemPrompt(def, r.Agents),
+			System:         agent.BuildSystemPrompt(def, agents),
 			Messages:       toProviderMessages(stored),
 			Tools:          toolSchemas,
 			MaxTokens:      4096,
@@ -185,11 +203,13 @@ func (r *Runner) Run(ctx context.Context, sessionID, prompt string, opts RunOpti
 
 		resultParts := make([]provider.Part, 0, len(calls))
 		for _, call := range calls {
-			emit(opts.Emit, "tool.call", map[string]any{"session_id": sessionID, "tool": call.Name, "call_id": call.ID})
+			emit(opts.Emit, "tool.call", map[string]any{"session_id": sessionID, "tool": call.Name, "call_id": call.ID, "args_digest": toolArgsDigest(call.Args)})
+			started := time.Now()
 			res := r.executeCallWithRuntime(ctx, sess, def, available, call, opts)
+			durationMS := time.Since(started).Milliseconds()
 			part := provider.Part{Type: "tool_result", ToolResult: &provider.ToolResult{CallID: call.ID, Success: res.Success, Output: res.Output, Error: res.Error}}
 			resultParts = append(resultParts, part)
-			emit(opts.Emit, "tool.result", map[string]any{"session_id": sessionID, "tool": call.Name, "call_id": call.ID, "success": res.Success, "error": res.Error})
+			emit(opts.Emit, "tool.result", map[string]any{"session_id": sessionID, "tool": call.Name, "call_id": call.ID, "success": res.Success, "error": res.Error, "duration_ms": durationMS})
 		}
 		toolMsg, err := r.Store.AppendMessage(sessionID, "tool", resultParts)
 		if err != nil {
@@ -293,6 +313,15 @@ func (r *Runner) executeCallWithRuntime(ctx context.Context, sess *Session, def 
 		res.Output = tool.Truncate(text, limit)
 	}
 	return res
+}
+
+func toolArgsDigest(args map[string]any) string {
+	data, err := json.Marshal(args)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])[:16]
 }
 
 func toProviderMessages(stored []StoredMessage) []provider.Message {

@@ -99,6 +99,70 @@ func scanSession(row scanner) (*Session, error) {
 	return &sess, nil
 }
 
+func (s *Store) Count(caseID *string) (int, error) {
+	if caseID != nil {
+		var n int
+		err := s.db.QueryRow(`SELECT COUNT(1) FROM sessions WHERE case_id = ?`, *caseID).Scan(&n)
+		return n, err
+	}
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(1) FROM sessions`).Scan(&n)
+	return n, err
+}
+
+// Delete removes a session and all of its messages/parts. SQLite foreign keys in
+// the V1 schema are not declared cascading, so deletion is explicit.
+func (s *Store) Delete(id string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM parts WHERE message_id IN (SELECT id FROM messages WHERE session_id = ?)`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM messages WHERE session_id = ?`, id); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return tx.Commit()
+}
+
+func (s *Store) ListFiltered(limit, offset int, caseID *string) ([]Session, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	query := `SELECT id,title,agent,case_id,workdir,status,usage_json,created_at,updated_at
+		FROM sessions`
+	args := []any{}
+	if caseID != nil {
+		query += ` WHERE case_id = ?`
+		args = append(args, *caseID)
+	}
+	query += ` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
+	args = append(args, limit, offset)
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Session{}
+	for rows.Next() {
+		sess, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *sess)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) LatestForWorkdir(workdir string) (*Session, error) {
 	row := s.db.QueryRow(`SELECT id,title,agent,case_id,workdir,status,usage_json,created_at,updated_at
 		FROM sessions WHERE workdir = ? ORDER BY created_at DESC, id DESC LIMIT 1`, workdir)

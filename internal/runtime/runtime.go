@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"sync"
 
 	"tianguan/internal/agent"
 	"tianguan/internal/config"
@@ -18,8 +19,11 @@ import (
 )
 
 type Services struct {
+	agentMu sync.RWMutex
+
 	Paths   config.Paths
 	Config  config.Config
+	Workdir string
 	DB      *sql.DB
 	Secrets *secrets.Store
 	Agents  *agent.Registry
@@ -69,7 +73,7 @@ func OpenLocal(workdir string) (*Services, error) {
 	sessionStore := session.NewStore(db)
 
 	s := &Services{
-		Paths: paths, Config: cfg, DB: db, Secrets: secretStore,
+		Paths: paths, Config: cfg, Workdir: absWorkdir, DB: db, Secrets: secretStore,
 		Agents: agentRegistry, Tools: toolRegistry, Session: sessionStore,
 	}
 	runner := session.NewRunner(sessionStore, agentRegistry, toolRegistry, s.ProviderFor)
@@ -123,4 +127,19 @@ func (s *Services) ProviderFor(def *agent.Definition, override *agent.ModelRef) 
 		return nil, "", err
 	}
 	return prov, ref.Model, nil
+}
+
+// ReplaceAgents atomically swaps the runtime and runner registries. Registry
+// values themselves are immutable, so snapshots are safe to read after return.
+func (s *Services) ReplaceAgents(registry *agent.Registry) {
+	s.agentMu.Lock()
+	s.Agents = registry
+	s.agentMu.Unlock()
+	s.Runner.SetAgents(registry)
+}
+
+func (s *Services) AgentsSnapshot() *agent.Registry {
+	s.agentMu.RLock()
+	defer s.agentMu.RUnlock()
+	return s.Agents
 }

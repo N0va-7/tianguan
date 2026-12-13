@@ -426,7 +426,7 @@ tasks(id, kind: session_prompt|workflow_run, status: queued|running|done|error|c
       payload json, result json, schedule, created_at, updated_at)
 ```
 
-- 进程内 queue + 固定 worker 数;服务重启 running→error(可重交)。
+- 进程内 queue + 固定 worker 数;服务重启 queued/running→error(可重交)。
 - cron 触发器与 workflow cron trigger 共用 robfig/cron。
 - `task list/show/cancel` 三通道;外部 Agent 慢路径(exec --wait=false)靠它轮询。
 

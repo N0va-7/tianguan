@@ -86,8 +86,8 @@ func (p *PermissionChecker) Permitted(info Info) (bool, string) {
 		return true, ""
 	}
 	if d == Ask && !p.Headless {
-		// Interactive prompting arrives with the server/session UI in M3. The
-		// checker is shaped for it now, but CLI exec remains non-interactive.
+		// Interactive prompting is reserved for a future session UI. The
+		// checker is shaped for it now, but API/CLI exec remains non-interactive.
 		return false, fmt.Sprintf("tool %s requires interactive approval", info.Name)
 	}
 	if d == Ask {

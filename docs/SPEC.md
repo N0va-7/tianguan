@@ -228,7 +228,7 @@ base:`http://127.0.0.1:7717/api`(默认端口 **7717**,config `server.port` 可�
 | POST `/session` | `{agent, title?, case_id?, workdir?}` → SessionInfo |
 | GET `/session/{id}` | 详情(含 usage、status) |
 | DELETE `/session/{id}` | 删除及消息 |
-| POST `/session/{id}/prompt` | `{text, json_schema?, max_steps?, max_budget?}` → 同步返回 final 或 `?wait=false` 异步入 task;**事件走 SSE** |
+| POST `/session/{id}/prompt` | `{text, json_schema?, max_steps?, max_budget?, permission_mode?, allowed_tools?, disallowed_tools?, model?}` → 同步返回 final 或 `?wait=false` 异步入 task;**事件走 SSE** |
 | POST `/session/{id}/abort` | 中断当前 run |
 | GET `/session/{id}/messages` | 消息+parts 全量 |
 | GET `/session/{id}/status` | `{status, is_processing, usage}` |
@@ -281,7 +281,7 @@ base:`http://127.0.0.1:7717/api`(默认端口 **7717**,config `server.port` 可�
 | GET/POST/DELETE `/host` `/host/{name}` | 主机清单(secret_ref 永不回显明文) |
 | GET `/task` `/task/{id}`、POST `/task/{id}/cancel` | 任务 |
 | GET `/skill`、POST `/skill/install` `{source}`、DELETE `/skill/{name}`、GET `/skill/{name}` | 技能 |
-| GET `/event?channels=a,b` | **SSE**;事件信封见 §7.1 |
+| GET `/event?channels=a,b` | **SSE**;事件信封见 §7.1。`GET /session/{id}/events` 是单 session 的便捷别名 |
 | POST `/admin/api-token` `{name}` → `{token}`(**仅此处见原文**) ;GET `/admin/api-token` 列表;DELETE `/admin/api-token/{name}` | token 管理 |
 | GET `/admin/audit/ssh?limit` | ssh_audit 查询 |
 | GET `/config` / PATCH `/config` `{dotted.key:value}` | 配置(secret_ref 值掩码) |
@@ -484,6 +484,7 @@ agent: agent list|show|reload
 | type | data 要点 |
 |---|---|
 | `session.part` | `{session_id, message_id, part: {type, content...}, delta?}` |
+| `session.delta` | `{session_id, delta}`;assistant 文本增量,适合实时渲染,不作为持久消息 |
 | `session.status` | `{session_id, status, usage}` |
 | `tool.call` / `tool.result` | `{session_id, tool, call_id, args_digest}` / `{success, duration_ms}` |
 | `agent.delegation` | `{status, parent_session_id, child_session_id, parent_agent, agent, depth, error?}`;status: started|completed|failed |

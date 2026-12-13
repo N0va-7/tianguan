@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -47,11 +48,15 @@ func rootCmd() *cobra.Command {
 	root.AddCommand(
 		versionCmd(),
 		doctorCmd(),
+		serveCmd(),
 		configCmd(),
 		execCmd(),
 		agentCmd(),
 		sessionCmd(),
 		secretCmd(),
+		adminCmd(),
+		taskCmd(),
+		eventsCmd(),
 	)
 	return root
 }
@@ -59,7 +64,12 @@ func rootCmd() *cobra.Command {
 // Execute runs the root command and returns the process exit code.
 func Execute() int {
 	if err := rootCmd().Execute(); err != nil {
-		fatal(ExitError, "%v", err)
+		code := ExitError
+		var coded *codedError
+		if errors.As(err, &coded) {
+			code = coded.code
+		}
+		fatal(code, "%v", err)
 	}
 	return ExitOK
 }

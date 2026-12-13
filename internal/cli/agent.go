@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	runtime "tianguan/internal/runtime"
+	"tianguan/internal/agent"
 )
 
 func agentSourceKind(source string) string {
@@ -19,23 +19,28 @@ func agentSourceKind(source string) string {
 }
 
 func agentCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "agent", Short: "Inspect YAML-defined agents"}
+	cmd := &cobra.Command{Use: "agent", Short: "Inspect YAML-defined agents on the server"}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "list",
 		Short: "List loaded agents",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			services, err := runtime.OpenLocal(".")
+			cli, err := newRemoteClient()
 			if err != nil {
 				return err
 			}
-			defer services.Close()
-			agents := services.Agents.List()
+			var out struct {
+				Items []agent.Info `json:"items"`
+				Total int          `json:"total"`
+			}
+			if err := cli.GetJSON(cmd.Context(), "/agent", &out); err != nil {
+				return classifyRemoteError(err)
+			}
 			if format(FormatText) == FormatJSON {
-				writeJSON(map[string]any{"items": agents, "total": len(agents)})
+				writeJSON(map[string]any{"items": out.Items, "total": out.Total})
 				return nil
 			}
-			for _, a := range agents {
+			for _, a := range out.Items {
 				fmt.Printf("%-24s %-8s %-12s %s\n", a.Name, a.Mode, agentSourceKind(a.Source), a.Description)
 			}
 			return nil
@@ -46,16 +51,32 @@ func agentCmd() *cobra.Command {
 		Short: "Show one agent definition",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			services, err := runtime.OpenLocal(".")
+			cli, err := newRemoteClient()
 			if err != nil {
 				return err
 			}
-			defer services.Close()
-			def, ok := services.Agents.Get(args[0])
-			if !ok {
-				return fmt.Errorf("agent %q not found", args[0])
+			var def agent.Definition
+			if err := cli.GetJSON(cmd.Context(), "/agent/"+args[0], &def); err != nil {
+				return classifyRemoteError(err)
 			}
 			writeJSON(def)
+			return nil
+		},
+	})
+	cmd.AddCommand(&cobra.Command{
+		Use:   "reload",
+		Short: "Reload agent YAML files on the server",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cli, err := newRemoteClient()
+			if err != nil {
+				return err
+			}
+			var out map[string]any
+			if err := cli.PostJSON(cmd.Context(), "/agent/reload", map[string]any{}, &out); err != nil {
+				return classifyRemoteError(err)
+			}
+			writeJSON(out)
 			return nil
 		},
 	})

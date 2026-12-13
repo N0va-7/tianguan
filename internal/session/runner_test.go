@@ -88,7 +88,10 @@ func TestRunnerExecutesToolAndPersistsConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := fx.runner.Run(context.Background(), sess.ID, "write a file", RunOptions{Permission: perm, AllowedTools: []string{"file_write"}})
+	var events []Event
+	result, err := fx.runner.Run(context.Background(), sess.ID, "write a file", RunOptions{Permission: perm, AllowedTools: []string{"file_write"}, Emit: func(ev Event) {
+		events = append(events, ev)
+	}})
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -124,6 +127,20 @@ func TestRunnerExecutesToolAndPersistsConversation(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("assistant tool_call not persisted: %+v", messages[1].Parts)
+	}
+	var sawCall, sawResult bool
+	for _, ev := range events {
+		if ev.Type == "tool.call" && ev.Data["args_digest"] != "" {
+			sawCall = true
+		}
+		if ev.Type == "tool.result" {
+			if _, ok := ev.Data["duration_ms"]; ok {
+				sawResult = true
+			}
+		}
+	}
+	if !sawCall || !sawResult {
+		t.Fatalf("tool events missing digest/duration: %+v", events)
 	}
 	if len(fx.fake.seen) != 2 {
 		t.Fatalf("provider calls: %d", len(fx.fake.seen))
