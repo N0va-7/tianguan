@@ -1,0 +1,28 @@
+# Binaries
+/bin/
+/dist/
+/tianguan
+/tianguan.exe
+
+# Local data
+/.tianguan/
+*.db
+*.db-wal
+*.db-shm
+
+# Go
+/vendor/
+*.test
+*.out
+
+# Editor/OS
+.DS_Store
+.idea/
+.vscode/
+
+# Env
+.env
+
+# Reference clones (not part of the project)
+/reference/
+
