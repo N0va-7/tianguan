@@ -1,0 +1,14 @@
+name: incident-responder
+display_name: 应急响应员
+description: 主机取证与应急排查执行;通过受控 SSH 工具收集证据
+mode: subagent
+delegatable: true
+tools: [host_list, host_get, ssh_exec, ssh_run_script, alert_get, alert_search, ioc_correlate, case_comment]
+model: null
+prompt_file: incident-responder.md
+metadata:
+  triggers:
+    - domain: 主机取证
+      trigger: 需要登录主机执行只读排查命令、收集进程/网络/文件证据
+    - domain: 应急排查
+      trigger: 根据告警或 IOC 在受影响主机上验证影响范围

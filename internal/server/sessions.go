@@ -103,6 +103,15 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_argument", err.Error(), map[string]any{"field": "workdir"})
 		return
 	}
+	if req.CaseID != nil {
+		resolvedCase, err := s.services.Cases.Get(r.Context(), *req.CaseID)
+		if err != nil {
+			writeCaseError(w, err)
+			return
+		}
+		caseID := resolvedCase.ID
+		req.CaseID = &caseID
+	}
 	sess, err := s.services.Session.Create(req.Agent, req.Title, abs, req.CaseID)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "foreign key") {
@@ -111,6 +120,9 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		}
 		writeInternalError(w, err)
 		return
+	}
+	if req.CaseID != nil {
+		_, _, _ = s.services.Cases.Link(r.Context(), *req.CaseID, "session", sess.ID, actorFromIdentity(identityFrom(r.Context())))
 	}
 	writeJSON(w, http.StatusOK, sess)
 }

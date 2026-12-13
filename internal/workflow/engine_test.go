@@ -270,3 +270,38 @@ func containsAll(s string, parts []string) bool {
 	}
 	return true
 }
+
+type caseProbeTool struct{ seen *string }
+
+func (caseProbeTool) Info() tool.Info {
+	return tool.Info{Name: "case_probe_tool", Description: "probe case context", Category: "test", Permission: "safe"}
+}
+func (caseProbeTool) Schema() map[string]any {
+	return map[string]any{"type": "object", "properties": map[string]any{}}
+}
+func (t caseProbeTool) Execute(ctx context.Context, tc *tool.Context, args map[string]any) (*tool.Result, error) {
+	if tc.CaseID != nil {
+		*t.seen = *tc.CaseID
+	}
+	return tool.ObjectResult("ok", map[string]any{"ok": true}), nil
+}
+
+func TestWorkflowToolContextCarriesInitialCaseID(t *testing.T) {
+	seen := ""
+	tools := tool.NewRegistry()
+	tools.MustRegister(caseProbeTool{seen: &seen})
+	engine := &Engine{Tools: tools, WorkDir: t.TempDir()}
+	wf := &Workflow{
+		Name: "case-context", Start: "probe",
+		Nodes: []Node{{ID: "probe", Type: "tool", ToolName: "case_probe_tool", OutputKey: "probe"}},
+	}
+	if errs := Validate(wf); len(errs) > 0 {
+		t.Fatalf("validate: %v", errs)
+	}
+	if _, err := engine.Run(context.Background(), wf, "run-case", map[string]any{"case_id": "case-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if seen != "case-1" {
+		t.Fatalf("case id not propagated: %q", seen)
+	}
+}

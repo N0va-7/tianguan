@@ -107,12 +107,20 @@ func runExec(cmd *cobra.Command, args []string, ef execFlags) error {
 	default:
 		var caseID *string
 		if ef.caseID != "" {
-			caseID = &ef.caseID
+			resolvedCase, caseErr := services.Cases.Get(cmd.Context(), ef.caseID)
+			if caseErr != nil {
+				return fmt.Errorf("case %q: %w", ef.caseID, caseErr)
+			}
+			resolved := resolvedCase.ID
+			caseID = &resolved
 		}
 		sess, err = services.Session.Create(ef.agent, "", absWorkdir, caseID)
 	}
 	if err != nil {
 		return err
+	}
+	if sess.CaseID != nil {
+		_, _, _ = services.Cases.Link(cmd.Context(), *sess.CaseID, "session", sess.ID, "user:local")
 	}
 
 	allowed := tool.SplitGlobs(ef.allowedTools)

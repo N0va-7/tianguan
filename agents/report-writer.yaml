@@ -1,0 +1,12 @@
+name: report-writer
+display_name: 报告撰写员
+description: 将研判证据整理为结构化中文报告并归档到 case
+mode: subagent
+delegatable: true
+tools: [case_search, case_comment, alert_get, alert_search, ioc_correlate]
+model: null
+prompt_file: report-writer.md
+metadata:
+  triggers:
+    - domain: 报告归档
+      trigger: 把已有研判证据整理为报告、时间线或 case 评论

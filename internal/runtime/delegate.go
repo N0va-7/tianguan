@@ -39,6 +39,9 @@ func (s *Services) Delegate(ctx context.Context, tc *tool.Context, req tool.Dele
 	if err != nil {
 		return nil, fmt.Errorf("create delegated session: %w", err)
 	}
+	if tc.CaseID != nil {
+		_, _, _ = s.Cases.Link(ctx, *tc.CaseID, "session", child.ID, caseActor(tc))
+	}
 	delegationEvent := func(status, errText string) {
 		if tc.Emit == nil {
 			return

@@ -38,10 +38,21 @@ func (s *Server) handleCreateAlert(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_argument", err.Error(), nil)
 		return
 	}
+	if input.CaseID != "" {
+		resolvedCase, caseErr := s.services.Cases.Get(r.Context(), input.CaseID)
+		if caseErr != nil {
+			writeCaseError(w, caseErr)
+			return
+		}
+		input.CaseID = resolvedCase.ID
+	}
 	written, err := s.services.Alerts.Write(r.Context(), []alert.Input{input})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_argument", err.Error(), nil)
 		return
+	}
+	if input.CaseID != "" {
+		_, _, _ = s.services.Cases.Link(r.Context(), input.CaseID, "alert", written[0].ID, actorFromIdentity(identityFrom(r.Context())))
 	}
 	writeJSON(w, http.StatusCreated, written[0])
 }

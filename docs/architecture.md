@@ -83,7 +83,7 @@ tianguan/
 │   ├── tool/                    # 注册表 + 内建工具组
 │   │   ├── registry.go  context.go  result.go  permission.go  truncate.go
 │   │   └── builtin/ file.go  bash.go  grep.go  web.go  agent.go
-│   │             (alert/intel 工具在 runtime/security.go 装配,case/ssh/workflow/skill 后续里程碑)
+│   │             (alert/intel 工具在 runtime/security.go 装配,case/ssh 工具在 runtime/case_tools.go 与 runtime/ssh_tools.go 装配;workflow/skill 工具后续里程碑)
 │   ├── provider/                # LLM 抽象与实现
 │   ├── workflow/                # 模型/引擎/starlark/触发器/执行存储
 │   ├── ingest/                  # syslog 监听与解析(独立于 workflow,被触发器调用)
@@ -219,7 +219,7 @@ prompt_file: sentinel.md # 同目录 prompt 文件,或内联 prompt:
 
 - **registry**:内建(embed)+ `~/.tianguan/agents/` + `<cwd>/.tianguan/agents/`,后者覆盖前者;fsnotify 热加载,变更事件上总线。
 - **委派**:`delegate_task(agent, task, context?)` 工具;primary 的 system prompt 由 prompt_builder 注入可委派 agent 表(名称/擅长/触发域,借鉴 flocks DelegationTrigger);subagent 以独立 tool 白名单跑独立子 loop,结果文本回传,委派关系记录于 session 事件。
-- **V1 内建**:`sentinel`(primary)+ `triage-analyst`(subagent);`intel-analyst/incident-responder/report-writer` 骨架随 M6 补齐(PRD §11.4 开放问题,模式先行)。
+- **V1 内建**:`sentinel`(primary)+ `triage-analyst`/`intel-analyst`/`incident-responder`/`report-writer`(subagent)。`incident-responder` 的 SSH 工具仍受 execute 权限模型约束,角色存在不代表默认授权。
 - **verdict 契约**:triage-analyst 的 prompt 内置 F12 结构要求;`--json-schema` 时引擎以结构化输出强制。
 
 ### 3.5 session(agent loop)
@@ -388,21 +388,21 @@ type Verdict struct {
 cases(id, title, severity, status, summary, tags json,
       created_at, updated_at, closed_at)
 case_events(id, case_id, actor, action, detail json, created_at)
-case_links(case_id, kind, ref_id)   -- kind: alert|session|workflow_run
+case_links(case_id, kind, ref_id)   -- kind: alert|session|workflow_run|ssh_audit
 ```
 
 - actor:`user:admin` / `agent:sentinel` / `ext:<token-name>` ——非合规审计,是个人追溯时间线。
-- comment 即 `case_events` 的 action=comment(detail.markdown),CLI `--file` 支持归档报告。
+- comment 即 `case_events` 的 action=comment(detail.markdown),CLI `--file` 支持归档报告。workflow run inputs 中的 `case_id` 会传入该 run 所有工具上下文,且 workflow_run 本身会幂等入 case_links;带 case 的 session/alert/ssh_audit 关联也会幂等镜像到 case_links。
 - 状态机宽松(open→investigating→resolved/false_positive),不强制流转,工具/API 自由设置——个人工具不做workflow式的状态 policing。
 
 ### 3.11 host(主机清单 + SSH)
 
 ```
-hosts.json(或表):[{name, host, port, user, auth: {secret_ref|agent|password_secret}, group, tags, note}]
+hosts.json:[{name, host, port, user, auth: {kind: key|password|agent, secret_ref?, passphrase_secret_ref?}, host_key?, group, tags, note}]
 ```
 
-- 执行器:`golang.org/x/crypto/ssh`;dial timeout 10s 默认可配;每主机并发 1(命令串行),跨主机并发上限 10。
-- `ssh_exec(host, command, timeout?)`、`ssh_run_script(host, script, interpreter?)`(heredoc 方式喂 stdin)。
+- 执行器:`golang.org/x/crypto/ssh`;dial timeout 10s 默认可配;每主机并发 1(命令串行),跨主机并发上限 10。host key 必须经 `host_key` pin 或用户/系统 known_hosts 校验,不提供 insecure 绕过开关。
+- `ssh_exec(host, command, timeout_s?, case_id?)`、`ssh_run_script(host, script, interpreter?, timeout_s?, case_id?)`(脚本经 stdin 喂给解释器,默认 `/bin/sh -s`)。带 case 上下文或显式 case_id 时,审计条目幂等写入 case_links。
 - 输出截断同 tool 统一规则;stderr 分离返回。
 - **留痕**:每次执行写 `ssh_audit(id, host, command_digest, caller_kind, caller_id, duration_ms, exit_code, created_at)`;caller 为 workflow/agent/cli;`case link` 可挂。
 - 凭据:私钥/密码只存 secrets;hosts.json 里写 `secret_ref`;支持 `auth: agent` 走 ssh-agent。
@@ -483,7 +483,7 @@ EDR/syslog → listener(udp:5514) → parse → enqueue
      node1(starlark): normalize 输入并选择首个已提取 IP
      node2(branch/tool intel_lookup): 富化(缓存命中则毫秒级;未配 provider 返回 unknown)
      node3(starlark): tool.run("alerts_write", ...) 落库
-     后续 playbook 可加 llm 研判与 case_create(M6)
+     后续 playbook 可加 llm 研判与 case_create(case 工具已内建)
   → bus: alert.new / workflow.node 事件,SSE/CLI 可见
 tianguan alert list --output-format json   ← 你看结果
 ```

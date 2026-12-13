@@ -1,0 +1,14 @@
+name: intel-analyst
+display_name: 情报分析师
+description: IOC 威胁情报富化、来源交叉验证与历史关联分析
+mode: subagent
+delegatable: true
+tools: [intel_lookup, ioc_correlate, alert_search, alert_get, websearch, case_comment]
+model: null
+prompt_file: intel-analyst.md
+metadata:
+  triggers:
+    - domain: 威胁情报
+      trigger: 查询、交叉验证或解释 IOC 情报;评估 IOC 可信度与来源差异
+    - domain: 历史关联
+      trigger: 查询 IOC 在告警、情报缓存和案件中的历史痕迹

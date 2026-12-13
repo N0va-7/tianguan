@@ -52,6 +52,7 @@ func New(services *runtime.Services) *Server {
 	services.WorkflowEngine.Emit = emit
 	services.WorkflowService.Emit = emit
 	srv.installSecurityEventHooks()
+	srv.installCaseSSHHooks()
 	services.WorkflowScheduler.Reload(services.WorkflowsSnapshot().SnapshotMap())
 	if services.SyslogManager != nil {
 		services.SyslogManager.Reload(services.WorkflowsSnapshot().SnapshotMap())
@@ -142,6 +143,23 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/alert/{id}", s.requireAuth(s.handleGetAlert))
 	mux.HandleFunc("GET /api/intel/", s.requireAuth(s.handleIntelSubroutes))
 	mux.HandleFunc("GET /api/ioc/", s.requireAuth(s.handleIOCSubroutes))
+
+	mux.HandleFunc("GET /api/case", s.requireAuth(s.handleListCases))
+	mux.HandleFunc("POST /api/case", s.requireAuth(s.handleCreateCase))
+	mux.HandleFunc("GET /api/case/{id}", s.requireAuth(s.handleGetCase))
+	mux.HandleFunc("PATCH /api/case/{id}", s.requireAuth(s.handleUpdateCase))
+	mux.HandleFunc("DELETE /api/case/{id}", s.requireAuth(s.handleDeleteCase))
+	mux.HandleFunc("POST /api/case/{id}/comment", s.requireAuth(s.handleCommentCase))
+	mux.HandleFunc("POST /api/case/{id}/link", s.requireAuth(s.handleLinkCase))
+	mux.HandleFunc("GET /api/case/{id}/timeline", s.requireAuth(s.handleCaseTimeline))
+
+	mux.HandleFunc("GET /api/host", s.requireAuth(s.handleListHosts))
+	mux.HandleFunc("POST /api/host", s.requireAuth(s.handleCreateHost))
+	mux.HandleFunc("GET /api/host/{name}", s.requireAuth(s.handleGetHost))
+	mux.HandleFunc("DELETE /api/host/{name}", s.requireAuth(s.handleDeleteHost))
+	mux.HandleFunc("POST /api/host/{name}/exec", s.requireAuth(s.handleSSHExec))
+	mux.HandleFunc("POST /api/host/{name}/script", s.requireAuth(s.handleSSHRunScript))
+	mux.HandleFunc("GET /api/admin/audit/ssh", s.requireAuth(s.handleSSHAudit))
 
 	mux.HandleFunc("GET /api/task", s.requireAuth(s.handleListTasks))
 	mux.HandleFunc("GET /api/task/{id}", s.requireAuth(s.handleGetTask))

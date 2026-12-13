@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,9 +19,10 @@ var (
 // Service owns asynchronous workflow execution. Manual, webhook and cron entry
 // points all share the same bounded per-workflow admission queue.
 type Service struct {
-	Store  *Store
-	Engine *Engine
-	Emit   func(workflowID, runID, typ string, data map[string]any)
+	Store    *Store
+	Engine   *Engine
+	Emit     func(workflowID, runID, typ string, data map[string]any)
+	LinkCase func(runID, caseID string)
 
 	mu        sync.Mutex
 	queues    map[string]*queueState
@@ -79,6 +81,11 @@ func (s *Service) RunAsync(wf *Workflow, inputs map[string]any, trigger string) 
 		s.releasePending(qs)
 		s.wg.Done()
 		return nil, err
+	}
+	if s.LinkCase != nil {
+		if caseID, ok := inputs["case_id"].(string); ok && strings.TrimSpace(caseID) != "" {
+			s.LinkCase(ex.ID, caseID)
+		}
 	}
 	s.emit(id, ex.ID, "workflow.run", map[string]any{"run_id": ex.ID, "workflow_id": id, "status": string(RunQueued), "trigger_type": trigger})
 	go func() {

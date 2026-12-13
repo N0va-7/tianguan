@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"tianguan/internal/config"
+	"tianguan/internal/host"
 	"tianguan/internal/secrets"
 	"tianguan/internal/storage"
 	"tianguan/internal/workflow"
@@ -173,6 +174,42 @@ func runDoctorChecks() []checkResult {
 		intelCheck.FixHint = "set the referenced key with tianguan secret set, or remove the provider from config.json"
 	}
 	checks = append(checks, intelCheck)
+
+	inventory, err := host.OpenInventory(paths.Hosts)
+	if err != nil {
+		checks = append(checks, checkResult{
+			Name: "hosts", OK: false, Detail: err.Error(),
+			FixHint: "fix or move aside " + paths.Hosts,
+		})
+		return checks
+	}
+	hosts, err := inventory.List()
+	if err != nil {
+		checks = append(checks, checkResult{Name: "hosts", OK: false, Detail: err.Error()})
+		return checks
+	}
+	hostMissing := []string{}
+	for _, item := range hosts {
+		for _, ref := range []string{item.Auth.SecretRef, item.Auth.PassphraseSecretRef} {
+			if ref == "" {
+				continue
+			}
+			if secretStore == nil {
+				hostMissing = append(hostMissing, item.Name+": secrets unavailable")
+				continue
+			}
+			if _, ok := secretStore.Resolve(ref); !ok {
+				hostMissing = append(hostMissing, item.Name+": missing "+ref)
+			}
+		}
+	}
+	hostCheck := checkResult{Name: "hosts", OK: true, Detail: fmt.Sprintf("%d ssh hosts, concurrency=%d", len(hosts), cfg.SSH.GlobalConcurrency)}
+	if len(hostMissing) > 0 {
+		hostCheck.OK = false
+		hostCheck.Detail = strings.Join(hostMissing, "; ")
+		hostCheck.FixHint = "set referenced host secrets with tianguan secret set, or update " + paths.Hosts
+	}
+	checks = append(checks, hostCheck)
 
 	return checks
 }

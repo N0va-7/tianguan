@@ -49,3 +49,28 @@ func TestStoreRoundtrip(t *testing.T) {
 		t.Fatalf("keys: %v", keys)
 	}
 }
+
+func TestStoreSeesExternalUpdates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secrets.json")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := second.Set("dynamic", "value"); err != nil {
+		t.Fatal(err)
+	}
+	if value, ok := first.Get("dynamic"); !ok || value != "value" {
+		t.Fatalf("first store did not hot-reload external update: %q %v", value, ok)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o600 {
+		t.Fatalf("secret file mode = %o", st.Mode().Perm())
+	}
+}

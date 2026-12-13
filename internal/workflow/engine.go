@@ -92,7 +92,7 @@ func (e *Engine) runDepth(ctx context.Context, wf *Workflow, runID string, initi
 			runSeq := seq
 			started := time.Now()
 			e.emitNode(wf, runID, node.ID, runSeq, "running", 0, "")
-			exec, err := e.executeNode(ctx, wf, node, act.inputs, runID, depth)
+			exec, err := e.executeNode(ctx, wf, node, act.inputs, runID, depth, stringMapValue(initial, "case_id"))
 			duration := time.Since(started).Milliseconds()
 			status := "success"
 			errText := ""
@@ -144,7 +144,14 @@ func execStdout(exec *nodeExecution) string {
 	return exec.stdout
 }
 
-func (e *Engine) executeNode(ctx context.Context, wf *Workflow, node Node, inputs map[string]any, runID string, depth int) (*nodeExecution, error) {
+func stringMapValue(m map[string]any, key string) string {
+	if value, ok := m[key].(string); ok {
+		return value
+	}
+	return ""
+}
+
+func (e *Engine) executeNode(ctx context.Context, wf *Workflow, node Node, inputs map[string]any, runID string, depth int, caseID string) (*nodeExecution, error) {
 	timeout := time.Duration(node.TimeoutS) * time.Second
 	if timeout <= 0 {
 		timeout = 30 * time.Second
@@ -155,7 +162,7 @@ func (e *Engine) executeNode(ctx context.Context, wf *Workflow, node Node, input
 	inputs = deepCopyMap(inputs)
 	switch node.Type {
 	case "starlark":
-		res, err := ExecuteStarlark(nodeCtx, node.Code, inputs, e.callTool(wf, runID), e.AskLLM)
+		res, err := ExecuteStarlark(nodeCtx, node.Code, inputs, e.callTool(wf, runID, caseID), e.AskLLM)
 		if res == nil {
 			res = &StarlarkResult{}
 		}
@@ -170,7 +177,7 @@ func (e *Engine) executeNode(ctx context.Context, wf *Workflow, node Node, input
 			return nil, err
 		}
 		args, _ := rendered.(map[string]any)
-		res, err := e.callTool(wf, runID)(nodeCtx, node.ToolName, args)
+		res, err := e.callTool(wf, runID, caseID)(nodeCtx, node.ToolName, args)
 		if err != nil {
 			return nil, err
 		}
@@ -232,6 +239,9 @@ func (e *Engine) executeNode(ctx context.Context, wf *Workflow, node Node, input
 		if err != nil {
 			return nil, err
 		}
+		if _, ok := childInputs["case_id"]; !ok && caseID != "" {
+			childInputs["case_id"] = caseID
+		}
 		if e.Resolve == nil {
 			return nil, fmt.Errorf("subworkflow resolver is unavailable")
 		}
@@ -264,7 +274,7 @@ func (e *Engine) executeNode(ctx context.Context, wf *Workflow, node Node, input
 	}
 }
 
-func (e *Engine) callTool(wf *Workflow, runID string) ToolCaller {
+func (e *Engine) callTool(wf *Workflow, runID string, caseID string) ToolCaller {
 	return func(ctx context.Context, name string, args map[string]any) (*tool.Result, error) {
 		if e.Tools == nil {
 			return nil, fmt.Errorf("tool registry is unavailable")
@@ -287,7 +297,11 @@ func (e *Engine) callTool(wf *Workflow, runID string) ToolCaller {
 		if ok, reason := perm.Permitted(t.Info()); !ok {
 			return &tool.Result{Success: false, Error: reason}, nil
 		}
-		toolCtx := &tool.Context{SessionID: runID, AgentName: "workflow", WorkDir: e.WorkDir, Perm: perm, Runtime: e.Runtime}
+		var runCaseID *string
+		if caseID != "" {
+			runCaseID = &caseID
+		}
+		toolCtx := &tool.Context{SessionID: runID, AgentName: "workflow", CaseID: runCaseID, WorkDir: e.WorkDir, Perm: perm, Runtime: e.Runtime}
 		res, err := t.Execute(ctx, toolCtx, args)
 		if err != nil {
 			return nil, err
@@ -634,7 +648,7 @@ func (e *Engine) TestNode(ctx context.Context, wf *Workflow, nodeID string, inpu
 		inputs = map[string]any{}
 	}
 	started := time.Now()
-	exec, err := e.executeNode(ctx, wf, *node, inputs, "test-node", 0)
+	exec, err := e.executeNode(ctx, wf, *node, inputs, "test-node", 0, stringMapValue(inputs, "case_id"))
 	res := &TestNodeResult{DurationMS: time.Since(started).Milliseconds()}
 	if exec != nil {
 		res.Outputs = exec.outputs

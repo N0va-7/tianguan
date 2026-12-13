@@ -138,13 +138,13 @@ CREATE TABLE case_events (
   id TEXT PRIMARY KEY,
   case_id TEXT NOT NULL REFERENCES cases(id),
   actor TEXT NOT NULL,            -- user:<name>|agent:<name>|ext:<token-name>|system
-  action TEXT NOT NULL,           -- created|status|severity|comment|linked|verdict
+  action TEXT NOT NULL,           -- create|update|comment|link
   detail_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL
 );
 CREATE TABLE case_links (
   case_id TEXT NOT NULL REFERENCES cases(id),
-  kind TEXT NOT NULL,             -- alert|session|workflow_run
+  kind TEXT NOT NULL,             -- alert|session|workflow_run|ssh_audit
   ref_id TEXT NOT NULL,
   created_at TEXT NOT NULL,
   PRIMARY KEY (case_id, kind, ref_id)
@@ -190,7 +190,7 @@ CREATE TABLE tasks (
 CREATE TABLE ssh_audit (
   id TEXT PRIMARY KEY,
   host TEXT NOT NULL,
-  command_digest TEXT NOT NULL,   -- 截断 200 字符
+  command_digest TEXT NOT NULL,   -- sha256 hex;绝不保存命令原文
   caller_kind TEXT NOT NULL,      -- agent|workflow|cli
   caller_id TEXT NOT NULL,
   exit_code INTEGER,
@@ -269,18 +269,23 @@ base:`http://127.0.0.1:7717/api`(默认端口 **7717**,config `server.port` 可�
 
 ### 3.6 case
 
+case 存储 ID 是完整 ULID;API/CLI 同时接受显示 ID `C-` + 末 10 位(冲突极少,若后缀不唯一会返回错误并要求使用完整 ID)。
+
 | GET `/case?status&severity&limit&offset` / GET `/case/{id}` | 查询 |
 | POST `/case` | `{title,severity?,summary?,tags?,links?}` |
 | PATCH `/case/{id}` | `{status?,severity?,summary?,tags?}` |
 | POST `/case/{id}/comment` | `{markdown}` 或 multipart 文件 |
-| POST `/case/{id}/link` | `{kind, ref_id}`(幂等) |
-| GET `/case/{id}/timeline` | case_events + 关联对象摘要,时间序 |
+| POST `/case/{id}/link` | `{kind, ref_id}`(幂等;kind: alert\|session\|workflow_run\|ssh_audit) |
+| GET `/case/{id}/timeline` | case_events + case_links 关联对象摘要,时间序 |
+| DELETE `/case/{id}` | 删除档案及其事件/链接;已关联 alert/session 的 case_id 置空 |
 
 ### 3.7 host / task / skill / event / admin / config
 
 | Method/Path | 说明 |
 |---|---|
 | GET/POST/DELETE `/host` `/host/{name}` | 主机清单(secret_ref 永不回显明文) |
+| POST `/host/{name}/exec` | `{command, timeout_s?, case_id?}` → `{success, stdout, stderr, exit_code, duration_ms, audit_id}` |
+| POST `/host/{name}/script` | `{script, interpreter?, timeout_s?, case_id?}`;script 通过 stdin 传给解释器,默认 `/bin/sh -s` |
 | GET `/task` `/task/{id}`、POST `/task/{id}/cancel` | 任务 |
 | GET `/skill`、POST `/skill/install` `{source}`、DELETE `/skill/{name}`、GET `/skill/{name}` | 技能 |
 | GET `/event?channels=a,b` | **SSE**;事件信封见 §7.1。`GET /session/{id}/events` 是单 session 的便捷别名 |
@@ -359,8 +364,11 @@ agent: agent list|show|reload
        ioc correlate <value>
 工作流: workflow list|show|validate FILE|create|run ID [--inputs JSON|--inputs-file F] [--wait]
         workflow run-status RUN_ID|runs ID|test-node FILE NODE --inputs JSON|listeners
-档案:  case list|show|create|update|comment|link|timeline
-主机:  host list|add|remove|show;ssh exec HOST "cmd" [--timeout]
+档案:  case list|show|create|update|comment|link|timeline|delete
+主机:  host list|add|remove|show
+       ssh exec HOST "cmd" [--timeout N] [--case ID]
+       ssh run-script HOST [--file F|--script TEXT] [--interpreter CMD] [--case ID]
+       ssh audit [--limit N]
 任务:  task list|show|cancel
 技能:  skill list|show|install SRC|remove NAME|status|export-adapter --dir D
 事件:  events [--channels a,b] [--follow]
@@ -438,6 +446,8 @@ agent: agent list|show|reload
 
 **禁止**:无文件/网络/os 访问(沙箱);需 IO 一律走 tool(权限受控)。
 
+如果 workflow run 的初始 inputs 含字符串 `case_id`,该值会作为 run 级上下文传给本 run 内所有工具调用,不要求每条 edge 映射它;workflow_run 本身会幂等写入 case_links,`case_comment`、`alerts_write`、`ssh_exec` 等工具也可据此自动归档/关联。
+
 ### 5.3 syslog trigger inputs
 
 `type: syslog` 的 trigger 必须提供 `listen: host:port`;`protocol` 为 `udp|tcp`(默认 udp),`format` 为 `auto|raw|rfc3164|rfc5424`(默认 auto)。TCP V1 使用换行分帧;UDP 每个 datagram 一条消息。解析失败不会丢消息,按 `raw` 处理。
@@ -512,11 +522,11 @@ agent: agent list|show|reload
 | `agent.delegation` | `{status, parent_session_id, child_session_id, parent_agent, agent, depth, error?}`;status: started|completed|failed |
 | `workflow.run` | `{run_id, workflow_id, status}`;channel: `workflow:<workflow_id>`,镜像到 `workflow-run:<run_id>` |
 | `workflow.node` | `{run_id, workflow_id, node_id, seq, status, duration_ms, error?}`;channel 同 `workflow.run` |
-| `case.event` | case_events 行 |
+| `case.event` | `{id, case_id, actor, action, detail, created_at}`;channel: `case` 与 `case:<id>` |
 | `task.status` | `{task_id, status}` |
 | `alert.new` | alert 摘要;channel: `alert` |
 | `intel.lookup` | `{ioc, merged, providers, result_count}`;channel: `intel` |
-| `ssh.exec` | `{host, caller, exit_code, duration_ms}`(无命令原文,只 digest) |
+| `ssh.exec` | `{audit_id, host, command_digest, caller_kind, caller_id, exit_code, duration_ms}`(无命令原文,只 digest);channel: `ssh` 与 `host:<name>` |
 | `heartbeat` | SSE 保活,15s |
 
 ### 7.2 part content 结构
@@ -553,9 +563,11 @@ tool_result: {"call_id","success","output":..., "error"?}
 
 ```jsonc
 [{"name": "web-01", "host": "10.0.0.11", "port": 22, "user": "root",
-  "auth": {"kind": "key", "secret_ref": "ssh.web-01.key"},   // 或 {"kind":"agent"} / {"kind":"password","secret_ref":...}
-  "group": "prod", "tags": ["web"], "note": ""}]
+  "auth": {"kind": "key", "secret_ref": "secret://ssh.web-01.key"},   // 或 {"kind":"agent"} / {"kind":"password","secret_ref":"secret://..."}
+  "group": "prod", "tags": ["web"], "note": "", "host_key": "ssh-ed25519 AAAAC3... optional-pin"}]
 ```
+
+`secret_ref`/`passphrase_secret_ref` 必须带 `secret://` 前缀;hosts.json 不接受明文密码或私钥。`auth.kind` 支持 `key|password|agent`。host key 校验不允许关闭:设置 `host_key` 固定 pin,否则使用用户/系统 `known_hosts`;两者都不可用时执行失败。SSH 每主机串行,全局并发由 `ssh.global_concurrency` 控制;审计只保存命令 sha256 digest、调用方、exit_code 和耗时。`ssh_exec`/`ssh_run_script` 是 execute 级高风险工具,headless 下必须通过 `allowed_tools` 或 `bypassPermissions` 显式授权。
 
 ### 8.3 agent YAML
 

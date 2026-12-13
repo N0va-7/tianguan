@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"tianguan/internal/agent"
+	"tianguan/internal/kase"
 	"tianguan/internal/provider"
 	"tianguan/internal/session"
 	"tianguan/internal/tool"
@@ -82,7 +83,12 @@ func openDelegationTestServices(t *testing.T, fake *delegationProvider) *Service
 func TestDelegateTaskRunsIndependentChildSession(t *testing.T) {
 	fake := &delegationProvider{}
 	services := openDelegationTestServices(t, fake)
-	parent, err := services.Session.Create("sentinel", "", t.TempDir(), nil)
+	caseDetails, err := services.Cases.Create(context.Background(), kase.Input{Title: "delegation case"}, "user:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	caseID := caseDetails.Case.ID
+	parent, err := services.Session.Create("sentinel", "", t.TempDir(), &caseID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,6 +126,22 @@ func TestDelegateTaskRunsIndependentChildSession(t *testing.T) {
 	}
 	if child == nil {
 		t.Fatalf("child session not persisted: %+v", sessions)
+	}
+	if child.CaseID == nil || *child.CaseID != caseID {
+		t.Fatalf("child did not inherit case: %+v", child)
+	}
+	links, err := services.Cases.Links(context.Background(), caseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkedChild := false
+	for _, link := range links {
+		if link.Kind == "session" && link.RefID == child.ID {
+			linkedChild = true
+		}
+	}
+	if !linkedChild {
+		t.Fatalf("delegated child session missing case link: %+v", links)
 	}
 	childMessages, err := services.Session.Messages(child.ID)
 	if err != nil {

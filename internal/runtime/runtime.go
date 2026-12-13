@@ -13,8 +13,10 @@ import (
 	"tianguan/internal/agent"
 	"tianguan/internal/alert"
 	"tianguan/internal/config"
+	hostpkg "tianguan/internal/host"
 	"tianguan/internal/ingest"
 	"tianguan/internal/intel"
+	"tianguan/internal/kase"
 	"tianguan/internal/provider"
 	"tianguan/internal/secrets"
 	"tianguan/internal/session"
@@ -45,6 +47,10 @@ type Services struct {
 	Intel             *intel.Service
 	IntelWarnings     []string
 	SyslogManager     *ingest.SyslogManager
+	Cases             *kase.Store
+	Hosts             *hostpkg.Inventory
+	SSH               *hostpkg.Executor
+	SSHAudit          *hostpkg.AuditStore
 	workflowMu        sync.RWMutex
 }
 
@@ -98,6 +104,14 @@ func OpenLocal(workdir string) (*Services, error) {
 	}
 	workflowStore := workflow.NewStore(db)
 	alertStore := alert.NewStore(db)
+	caseStore := kase.NewStore(db)
+	hostInventory, err := hostpkg.OpenInventory(paths.Hosts)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	sshAudit := hostpkg.NewAuditStore(db)
+	sshExecutor := hostpkg.NewExecutor(hostInventory, secretStore, sshAudit, time.Duration(cfg.SSH.DialTimeoutS)*time.Second, cfg.SSH.GlobalConcurrency, cfg.Limits.ToolOutputBytes)
 	intelProviders, intelWarnings := intel.BuildProviders(cfg.Intel, secretStore, nil)
 	intelService := intel.NewService(intel.NewCacheStore(db), intelProviders, time.Duration(cfg.Intel.CacheTTLHours)*time.Hour)
 
@@ -106,8 +120,17 @@ func OpenLocal(workdir string) (*Services, error) {
 		Agents: agentRegistry, Tools: toolRegistry, Session: sessionStore,
 		Workflows: workflowRegistry, WorkflowStore: workflowStore,
 		Alerts: alertStore, Intel: intelService, IntelWarnings: intelWarnings,
+		Cases: caseStore, Hosts: hostInventory, SSH: sshExecutor, SSHAudit: sshAudit,
 	}
 	if err := s.registerSecurityTools(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := s.registerCaseTools(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := s.registerSSHTools(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -129,6 +152,11 @@ func OpenLocal(workdir string) (*Services, error) {
 	}
 	s.WorkflowEngine = engine
 	s.WorkflowService = workflow.NewService(workflowStore, engine, nil)
+	s.WorkflowService.LinkCase = func(runID, caseID string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_, _, _ = caseStore.Link(ctx, caseID, "workflow_run", runID, "workflow:"+runID)
+	}
 	s.SyslogManager = ingest.NewSyslogManager(s.WorkflowService)
 	s.WorkflowScheduler = workflow.NewScheduler(s.WorkflowService)
 	return s, nil

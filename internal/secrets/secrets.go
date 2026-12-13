@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -22,25 +23,38 @@ type Store struct {
 // Open loads (or initializes) the store at path.
 func Open(path string) (*Store, error) {
 	s := &Store{path: path, data: map[string]string{}}
-	data, err := os.ReadFile(path)
+	data, err := readSecretFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	s.data = data
+	return s, nil
+}
+
+func readSecretFile(path string) (map[string]string, error) {
+	out := map[string]string{}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
 	if len(data) > 0 {
-		if err := json.Unmarshal(data, &s.data); err != nil {
+		if err := json.Unmarshal(data, &out); err != nil {
 			return nil, fmt.Errorf("parse %s: %w", path, err)
 		}
 	}
-	return s, nil
+	return out, nil
 }
 
 // Get returns the secret for key, or ("", false).
 func (s *Store) Get(key string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if fresh, err := readSecretFile(s.path); err == nil {
+		s.data = fresh
+	}
 	v, ok := s.data[key]
 	return v, ok
 }
@@ -49,6 +63,9 @@ func (s *Store) Get(key string) (string, bool) {
 func (s *Store) Set(key, value string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if fresh, err := readSecretFile(s.path); err == nil {
+		s.data = fresh
+	}
 	s.data[key] = value
 	return s.flush()
 }
@@ -57,6 +74,9 @@ func (s *Store) Set(key, value string) error {
 func (s *Store) Delete(key string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if fresh, err := readSecretFile(s.path); err == nil {
+		s.data = fresh
+	}
 	if _, ok := s.data[key]; !ok {
 		return false, nil
 	}
@@ -68,6 +88,9 @@ func (s *Store) Delete(key string) (bool, error) {
 func (s *Store) Keys() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if fresh, err := readSecretFile(s.path); err == nil {
+		s.data = fresh
+	}
 	keys := make([]string, 0, len(s.data))
 	for k := range s.data {
 		keys = append(keys, k)
@@ -81,7 +104,24 @@ func (s *Store) flush() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.path, append(data, '\n'), 0o600)
+	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".secrets-*.json")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(append(data, '\n')); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, s.path)
 }
 
 // PermError returns an error when the file exists with permissions

@@ -91,7 +91,7 @@ func (p *PermissionChecker) Permitted(info Info) (bool, string) {
 		return false, fmt.Sprintf("tool %s requires interactive approval", info.Name)
 	}
 	if d == Ask {
-		return false, fmt.Sprintf("tool %s requires approval; pass --allowed-tools %s or use --permission-mode acceptEdits/bypassPermissions", info.Name, info.Name)
+		return false, fmt.Sprintf("tool %s requires approval; pass --allowed-tools %s or use --permission-mode bypassPermissions", info.Name, info.Name)
 	}
 	return false, fmt.Sprintf("tool %s denied by permission rules", info.Name)
 }

@@ -211,14 +211,34 @@ func (t alertsWriteTool) Execute(ctx context.Context, tc *tool.Context, args map
 		if inputs[i].WorkflowRunID == "" && tc != nil && tc.AgentName == "workflow" {
 			inputs[i].WorkflowRunID = tc.SessionID
 		}
+		if inputs[i].CaseID == "" && tc != nil && tc.CaseID != nil {
+			inputs[i].CaseID = *tc.CaseID
+		}
+		if inputs[i].CaseID != "" {
+			resolvedCase, caseErr := t.services.Cases.Get(ctx, inputs[i].CaseID)
+			if caseErr != nil {
+				return tool.ErrorResult(fmt.Errorf("case_id %q: %w", inputs[i].CaseID, caseErr)), nil
+			}
+			inputs[i].CaseID = resolvedCase.ID
+		}
 	}
 	written, err := t.services.Alerts.Write(ctx, inputs)
 	if err != nil {
 		return tool.ErrorResult(err), nil
 	}
 	ids := make([]string, 0, len(written))
-	for _, item := range written {
+	linkErrors := []string{}
+	for i, item := range written {
 		ids = append(ids, item.ID)
+		if i < len(inputs) && inputs[i].CaseID != "" {
+			if _, _, err := t.services.Cases.Link(ctx, inputs[i].CaseID, "alert", item.ID, caseActor(tc)); err != nil {
+				linkErrors = append(linkErrors, err.Error())
+			}
+		}
 	}
-	return objectResult(map[string]any{"count": len(written), "ids": ids, "items": written}), nil
+	out := map[string]any{"count": len(written), "ids": ids, "items": written}
+	if len(linkErrors) > 0 {
+		out["link_errors"] = linkErrors
+	}
+	return objectResult(out), nil
 }
