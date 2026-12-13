@@ -64,6 +64,7 @@ func rootCmd() *cobra.Command {
 		caseCmd(),
 		hostCmd(),
 		sshCmd(),
+		skillCmd(),
 	)
 	return root
 }

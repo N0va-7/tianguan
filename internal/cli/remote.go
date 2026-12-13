@@ -28,6 +28,13 @@ func remoteServerURL() string {
 	if v := os.Getenv("TIANGUAN_SERVER"); v != "" {
 		return v
 	}
+	if paths, err := config.Resolve(); err == nil {
+		if value, err := config.Get(paths.Config, "client.server"); err == nil {
+			if text, ok := value.(string); ok && text != "" {
+				return text
+			}
+		}
+	}
 	return "http://127.0.0.1:7717"
 }
 

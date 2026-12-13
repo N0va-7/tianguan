@@ -287,7 +287,7 @@ case 存储 ID 是完整 ULID;API/CLI 同时接受显示 ID `C-` + 末 10 位(�
 | POST `/host/{name}/exec` | `{command, timeout_s?, case_id?}` → `{success, stdout, stderr, exit_code, duration_ms, audit_id}` |
 | POST `/host/{name}/script` | `{script, interpreter?, timeout_s?, case_id?}`;script 通过 stdin 传给解释器,默认 `/bin/sh -s` |
 | GET `/task` `/task/{id}`、POST `/task/{id}/cancel` | 任务 |
-| GET `/skill`、POST `/skill/install` `{source}`、DELETE `/skill/{name}`、GET `/skill/{name}` | 技能 |
+| GET `/skill`、POST `/skill/install` `{source}`、DELETE `/skill/{name}`、GET `/skill/{name}` | 技能;详情含 body/references,`?reference=<path>` 可读单个引用文件 |
 | GET `/event?channels=a,b` | **SSE**;事件信封见 §7.1。`GET /session/{id}/events` 是单 session 的便捷别名 |
 | POST `/admin/api-token` `{name}` → `{token}`(**仅此处见原文**) ;GET `/admin/api-token` 列表;DELETE `/admin/api-token/{name}` | token 管理 |
 | GET `/admin/audit/ssh?limit` | ssh_audit 查询 |
@@ -303,7 +303,7 @@ case 存储 ID 是完整 ULID;API/CLI 同时接受显示 ID `C-` + 末 10 位(�
 ```
 tianguan <cmd> [flags]
 全局 flags:
-  --server URL          默认 http://127.0.0.1:7717;env TIANGUAN_SERVER
+  --server URL          默认 http://127.0.0.1:7717;env TIANGUAN_SERVER;否则 config client.server
   --token T             env TIANGUAN_API_TOKEN;否则 secrets 中 api_token
   --output-format F     text|json|stream-json(读命令默认 text,exec 默认 text)
   -o/--output FILE      部分命令:结果写文件
@@ -546,6 +546,7 @@ tool_result: {"call_id","success","output":..., "error"?}
 ```jsonc
 {
   "server": {"host": "127.0.0.1", "port": 7717},
+  "client": {"server": "http://127.0.0.1:7717"},  // CLI 远端地址;--server/TIANGUAN_SERVER 优先
   "default_model": {"provider": "anthropic", "model": "claude-sonnet-4-5"},
   "providers": {
     "anthropic": {"type": "anthropic", "api_key": "secret://anthropic.api_key"},
@@ -597,7 +598,7 @@ required: 可选,逗号分隔依赖 skill 名
 ---
 ```
 
-正文即指令;`references/` 按需读取;`scripts/` 可执行辅助。与 Anthropic Agent Skills 格式兼容(frontmatter 字段子集一致)。
+正文即指令;`references/` 按需读取;`scripts/` 可执行辅助。与 Anthropic Agent Skills 格式兼容(frontmatter 字段子集一致)。扫描层为 embedded → `~/.tianguan/skills` → 项目 `.tianguan/skills`,后者覆盖前者;内部工具为 `skill_list`/`skill_load(name, reference?)`。安装源支持单个 skill 目录、包含多个 skill 的目录/repo、zip;required 缺失不会阻止安装,但会在 status 中暴露。删除只删除用户级副本,embedded/project 层可能仍然可见。
 
 ---
 

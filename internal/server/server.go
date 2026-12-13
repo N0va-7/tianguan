@@ -161,6 +161,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/host/{name}/script", s.requireAuth(s.handleSSHRunScript))
 	mux.HandleFunc("GET /api/admin/audit/ssh", s.requireAuth(s.handleSSHAudit))
 
+	mux.HandleFunc("GET /api/skill", s.requireAuth(s.handleListSkills))
+	mux.HandleFunc("POST /api/skill/install", s.requireAuth(s.handleInstallSkill))
+	mux.HandleFunc("GET /api/skill/{name}", s.requireAuth(s.handleGetSkill))
+	mux.HandleFunc("DELETE /api/skill/{name}", s.requireAuth(s.handleDeleteSkill))
+
 	mux.HandleFunc("GET /api/task", s.requireAuth(s.handleListTasks))
 	mux.HandleFunc("GET /api/task/{id}", s.requireAuth(s.handleGetTask))
 	mux.HandleFunc("POST /api/task/{id}/cancel", s.requireAuth(s.handleCancelTask))

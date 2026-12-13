@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"tianguan/internal/provider"
 	"tianguan/internal/secrets"
 	"tianguan/internal/session"
+	"tianguan/internal/skill"
 	"tianguan/internal/storage"
 	"tianguan/internal/tool"
 	"tianguan/internal/tool/builtin"
@@ -47,6 +49,7 @@ type Services struct {
 	Intel             *intel.Service
 	IntelWarnings     []string
 	SyslogManager     *ingest.SyslogManager
+	Skills            *skill.Registry
 	Cases             *kase.Store
 	Hosts             *hostpkg.Inventory
 	SSH               *hostpkg.Executor
@@ -82,6 +85,10 @@ func OpenLocal(workdir string) (*Services, error) {
 		return nil, err
 	}
 	if err := agent.InstallBuiltins(paths.Agents); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := skill.InstallBuiltins(paths.Skills); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -121,6 +128,7 @@ func OpenLocal(workdir string) (*Services, error) {
 		Workflows: workflowRegistry, WorkflowStore: workflowStore,
 		Alerts: alertStore, Intel: intelService, IntelWarnings: intelWarnings,
 		Cases: caseStore, Hosts: hostInventory, SSH: sshExecutor, SSHAudit: sshAudit,
+		Skills: skill.NewRegistry(paths.Skills, projectCwd()),
 	}
 	if err := s.registerSecurityTools(); err != nil {
 		db.Close()
@@ -131,6 +139,10 @@ func OpenLocal(workdir string) (*Services, error) {
 		return nil, err
 	}
 	if err := s.registerSSHTools(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := s.registerSkillTools(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -266,4 +278,12 @@ func (s *Services) WorkflowsSnapshot() *workflow.Registry {
 	s.workflowMu.RLock()
 	defer s.workflowMu.RUnlock()
 	return s.Workflows
+}
+
+func projectCwd() string {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	return cwd
 }

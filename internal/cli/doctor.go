@@ -11,6 +11,7 @@ import (
 	"tianguan/internal/config"
 	"tianguan/internal/host"
 	"tianguan/internal/secrets"
+	"tianguan/internal/skill"
 	"tianguan/internal/storage"
 	"tianguan/internal/workflow"
 )
@@ -141,6 +142,19 @@ func runDoctorChecks() []checkResult {
 		checks = append(checks, checkResult{
 			Name: "workflows", OK: true, Detail: fmt.Sprintf("%d workflow definitions", len(registry.List())),
 		})
+	}
+
+	if err := skill.InstallBuiltins(paths.Skills); err != nil {
+		checks = append(checks, checkResult{Name: "skills", OK: false, Detail: err.Error()})
+	} else if status, err := skill.NewRegistry(paths.Skills, ".").Status(); err != nil {
+		checks = append(checks, checkResult{Name: "skills", OK: false, Detail: err.Error()})
+	} else {
+		skillsCheck := checkResult{Name: "skills", OK: true, Detail: fmt.Sprintf("%d skills (%d invalid, %d missing dependencies)", status.Total, status.Invalid, status.Missing)}
+		if status.Invalid > 0 || status.Missing > 0 {
+			skillsCheck.OK = false
+			skillsCheck.FixHint = "run tianguan skill status for details"
+		}
+		checks = append(checks, skillsCheck)
 	}
 
 	// 7. threat-intel provider configuration. Absence is not a failure: the

@@ -32,3 +32,8 @@ M5+ validation should use an isolated `TIANGUAN_HOME` plus a local mock HTTP ser
 ## Case/SSH smoke tests
 
 M6+ validation should use an isolated `TIANGUAN_HOME` and an in-process or otherwise disposable SSH server; do not require a real external host. Exercise case CRUD/comment/link/timeline, host inventory validation, `ssh exec` and `ssh run-script`, then verify `ssh audit` and `ssh.exec` events contain only command digests, never raw command text or secret values.
+
+
+## Skill/adapter smoke tests
+
+M7+ validation should export adapter skills into a disposable directory with `tianguan skill export-adapter --dir`, verify all three `SKILL.md` packages and references, then exercise the external-agent path against an isolated server: authenticate, run JSON fast paths (`intel lookup`, `alert search`, `ioc correlate`), optionally invoke `exec --agent triage-analyst`, and archive the result with `case create/comment`. Never install adapter test copies into the developer's global agent skill directory unless explicitly asked.

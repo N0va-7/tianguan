@@ -83,7 +83,7 @@ tianguan/
 │   ├── tool/                    # 注册表 + 内建工具组
 │   │   ├── registry.go  context.go  result.go  permission.go  truncate.go
 │   │   └── builtin/ file.go  bash.go  grep.go  web.go  agent.go
-│   │             (alert/intel 工具在 runtime/security.go 装配,case/ssh 工具在 runtime/case_tools.go 与 runtime/ssh_tools.go 装配;workflow/skill 工具后续里程碑)
+│   │             (alert/intel 工具在 runtime/security.go 装配,case/ssh 工具在 runtime/case_tools.go 与 runtime/ssh_tools.go 装配,skill 工具在 runtime/skill_tools.go 装配;workflow 工具后续里程碑)
 │   ├── provider/                # LLM 抽象与实现
 │   ├── workflow/                # 模型/引擎/starlark/触发器/执行存储
 │   ├── ingest/                  # syslog 监听与解析(独立于 workflow,被触发器调用)
@@ -415,8 +415,8 @@ hosts.json:[{name, host, port, user, auth: {kind: key|password|agent, secret_ref
 frontmatter: name(必填) / description(必填) / group / required(依赖其他 skill)
 ```
 
-- **扫描**:`~/.tianguan/skills/` + `<cwd>/.tianguan/skills/` + embed 内建;`skill_load` 把正文注入 agent 上下文(按需,不预载)。
-- **安装器**:`tianguan skill install <本地目录|git url|zip>`;git 用 go-git 或外部 git(选外部 git,减依赖);安装后 frontmatter 校验 + required 检查(`skill status`)。
+- **扫描**:`~/.tianguan/skills/` + `<cwd>/.tianguan/skills/` + embed 内建;`skill_load` 把正文或指定 reference/script 内容注入 agent 上下文(按需,不预载)。
+- **安装器**:`tianguan skill install <本地目录|git url|zip>`;git 用外部 git(减依赖,禁用终端凭据 prompt);zip 防路径穿越;安装前做 frontmatter 校验,安装后以 `skill status` 检查 required。
 - **adapter skill 输出**:`tianguan skill export-adapter --dir <path>` 把 `tianguan-cli`/`tianguan-investigate`/`tianguan-playbook-dev` 三包从 embed 释放,供外部分发/粘贴到外部 agent 的 skill 目录。
 - 恶意 skill 风险:安装是本地用户的显式动作;SKILL.md 内容永远只是 prompt 上下文,不自动执行其中命令(执行权在 agent 判断+工具权限)。
 

@@ -19,7 +19,7 @@ func TestCaseAndSSHToolsRegistered(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer services.Close()
-	for _, name := range []string{"case_create", "case_update", "case_search", "case_comment", "case_link", "host_list", "host_get", "ssh_exec", "ssh_run_script"} {
+	for _, name := range []string{"case_create", "case_update", "case_search", "case_comment", "case_link", "host_list", "host_get", "ssh_exec", "ssh_run_script", "skill_list", "skill_load"} {
 		if _, ok := services.Tools.Get(name); !ok {
 			t.Fatalf("tool %s not registered", name)
 		}
@@ -116,5 +116,43 @@ func TestSSHExecToolAutoLinksCase(t *testing.T) {
 	audits, err := services.SSHAudit.List(context.Background(), 10)
 	if err != nil || len(audits) == 0 || audits[0].CallerKind != "agent" {
 		t.Fatalf("bad audit entries: %v %+v", err, audits)
+	}
+}
+
+func TestSkillToolsLoadAdapterAndReference(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("TIANGUAN_HOME", home)
+	services, err := OpenLocal(filepath.Join(home, "work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer services.Close()
+	listTool, _ := services.Tools.Get("skill_list")
+	res, err := listTool.Execute(context.Background(), &tool.Context{}, map[string]any{})
+	if err != nil || !res.Success {
+		t.Fatalf("skill_list: %v %+v", err, res)
+	}
+	obj, _ := res.Obj.(map[string]any)
+	if obj["total"].(float64) < 3 {
+		t.Fatalf("adapter skills missing: %+v", res.Obj)
+	}
+	loadTool, _ := services.Tools.Get("skill_load")
+	res, err = loadTool.Execute(context.Background(), &tool.Context{}, map[string]any{"name": "tianguan-cli"})
+	if err != nil || !res.Success {
+		t.Fatalf("skill_load: %v %+v", err, res)
+	}
+	obj, _ = res.Obj.(map[string]any)
+	body, _ := obj["body"].(string)
+	if body == "" || obj["name"] != "tianguan-cli" {
+		t.Fatalf("bad skill_load body: %+v", res.Obj)
+	}
+	res, err = loadTool.Execute(context.Background(), &tool.Context{}, map[string]any{"name": "tianguan-cli", "reference": "references/json-protocol.md"})
+	if err != nil || !res.Success {
+		t.Fatalf("skill_load reference: %v %+v", err, res)
+	}
+	obj, _ = res.Obj.(map[string]any)
+	content, _ := obj["content"].(string)
+	if content == "" || obj["reference"] != "references/json-protocol.md" {
+		t.Fatalf("bad skill reference: %+v", res.Obj)
 	}
 }
