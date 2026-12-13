@@ -34,11 +34,12 @@ type Server struct {
 
 func New(services *runtime.Services) *Server {
 	_, _ = task.NewStore(services.DB).FailInterrupted("server restarted before task completion")
+	_, _ = services.WorkflowStore.FailInterrupted("server restarted before workflow completion")
 	concurrency := services.Config.Limits.SessionConcurrency
 	if concurrency <= 0 {
 		concurrency = 8
 	}
-	return &Server{
+	srv := &Server{
 		services:    services,
 		auth:        auth.NewStore(services.DB),
 		hub:         NewHub(),
@@ -47,6 +48,12 @@ func New(services *runtime.Services) *Server {
 		slots:       make(chan struct{}, concurrency),
 		closeCh:     make(chan struct{}),
 	}
+	emit := srv.hub.PublishWorkflow
+	services.WorkflowEngine.Emit = emit
+	services.WorkflowService.Emit = emit
+	services.WorkflowScheduler.Reload(services.WorkflowsSnapshot().SnapshotMap())
+	services.WorkflowScheduler.Start()
+	return srv
 }
 
 // Close cooperatively stops SSE listeners and active prompt runs. It does not
@@ -68,6 +75,12 @@ func (s *Server) Close() {
 		s.taskMu.Unlock()
 		for _, cancel := range cancels {
 			cancel()
+		}
+		if s.services.WorkflowScheduler != nil {
+			s.services.WorkflowScheduler.Close()
+		}
+		if s.services.WorkflowService != nil {
+			s.services.WorkflowService.Close()
 		}
 		done := make(chan struct{})
 		go func() {
@@ -110,6 +123,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/agent", s.requireAuth(s.handleListAgents))
 	mux.HandleFunc("GET /api/agent/{name}", s.requireAuth(s.handleGetAgent))
 	mux.HandleFunc("POST /api/agent/reload", s.requireAuth(s.handleReloadAgents))
+
+	mux.HandleFunc("GET /api/workflow", s.requireAuth(s.handleListWorkflows))
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
+		mux.HandleFunc(method+" /api/workflow/", s.requireAuth(s.handleWorkflowSubroutes))
+	}
 
 	mux.HandleFunc("GET /api/task", s.requireAuth(s.handleListTasks))
 	mux.HandleFunc("GET /api/task/{id}", s.requireAuth(s.handleGetTask))

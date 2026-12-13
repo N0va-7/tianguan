@@ -308,12 +308,13 @@ type Workflow struct {
 **执行持久化**:
 
 ```
-workflow_executions(id, workflow_id, status, inputs, started_at, finished_at, error)
+workflow_executions(id, workflow_id, status, inputs, result_json, started_at, finished_at, error)
 workflow_node_runs(run_id, node_id, seq, inputs, outputs, duration_ms, status, error)
 ```
 
 - 每个节点完成即落盘:崩溃恢复可重放;`run-status` 实时可查。
 - `test-node`:引擎单节点入口,inputs 直给,不入触发器——playbook 开发的核心体验。
+- M4 执行器按拓扑序确定性地调度 DAG;跨 run 并发由每 workflow worker 池控制。subworkflow 同步执行,嵌套节点计入父 subworkflow 节点的结果,不单独展开持久化。
 
 **触发器**(Trigger 定义在 workflow.json):
 
@@ -324,7 +325,7 @@ workflow_node_runs(run_id, node_id, seq, inputs, outputs, duration_ms, status, e
 | webhook | `POST /api/workflow/{id}/trigger`(token),body 即 inputs |
 | syslog | 见 3.7 |
 
-并发控制:每 workflow 有界 worker 池(默认 maxParallel 5,触发器可配),队列有界(默认 500),溢出丢弃计数并上事件。
+并发控制:每 workflow 有界 worker 池(默认 maxParallel 5,触发器可配),队列有界(默认 500),溢出丢弃计数并上事件。cron 除标准 5 段表达式外也接受 robfig/cron 的 `@every <duration>`。workflow 内工具默认以 `acceptEdits` headless 权限执行,可在 workflow.json 顶层用 `permission_mode` 显式调整;`bash` 等 execute 工具仍需更高权限模式。
 
 ### 3.7 ingest(syslog 接入)
 

@@ -3,6 +3,7 @@
 package runtime
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"path/filepath"
@@ -16,20 +17,27 @@ import (
 	"tianguan/internal/storage"
 	"tianguan/internal/tool"
 	"tianguan/internal/tool/builtin"
+	"tianguan/internal/workflow"
 )
 
 type Services struct {
 	agentMu sync.RWMutex
 
-	Paths   config.Paths
-	Config  config.Config
-	Workdir string
-	DB      *sql.DB
-	Secrets *secrets.Store
-	Agents  *agent.Registry
-	Tools   *tool.Registry
-	Session *session.Store
-	Runner  *session.Runner
+	Paths             config.Paths
+	Config            config.Config
+	Workdir           string
+	DB                *sql.DB
+	Secrets           *secrets.Store
+	Agents            *agent.Registry
+	Tools             *tool.Registry
+	Session           *session.Store
+	Runner            *session.Runner
+	Workflows         *workflow.Registry
+	WorkflowStore     *workflow.Store
+	WorkflowEngine    *workflow.Engine
+	WorkflowService   *workflow.Service
+	WorkflowScheduler *workflow.Scheduler
+	workflowMu        sync.RWMutex
 }
 
 func OpenLocal(workdir string) (*Services, error) {
@@ -63,6 +71,10 @@ func OpenLocal(workdir string) (*Services, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := workflow.InstallBuiltins(paths.Workflows); err != nil {
+		db.Close()
+		return nil, err
+	}
 	agentRegistry, err := agent.Load(paths.Agents, absWorkdir)
 	if err != nil {
 		db.Close()
@@ -71,20 +83,47 @@ func OpenLocal(workdir string) (*Services, error) {
 	toolRegistry := tool.NewRegistry()
 	builtin.RegisterAll(toolRegistry)
 	sessionStore := session.NewStore(db)
+	workflowRegistry, err := workflow.Load(paths.Workflows, absWorkdir)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	workflowStore := workflow.NewStore(db)
 
 	s := &Services{
 		Paths: paths, Config: cfg, Workdir: absWorkdir, DB: db, Secrets: secretStore,
 		Agents: agentRegistry, Tools: toolRegistry, Session: sessionStore,
+		Workflows: workflowRegistry, WorkflowStore: workflowStore,
 	}
 	runner := session.NewRunner(sessionStore, agentRegistry, toolRegistry, s.ProviderFor)
 	runner.Runtime = s
 	runner.MaxSteps = cfg.Limits.MaxSteps
 	runner.ToolOutputBytes = cfg.Limits.ToolOutputBytes
 	s.Runner = runner
+	engine := &workflow.Engine{
+		Store: workflowStore, Tools: toolRegistry, WorkDir: absWorkdir,
+		AskLLM: s.AskLLM, ToolOutputBytes: cfg.Limits.ToolOutputBytes, Runtime: s,
+	}
+	engine.Resolve = func(id string) (*workflow.Workflow, error) {
+		wf, ok := s.WorkflowsSnapshot().Get(id)
+		if !ok {
+			return nil, fmt.Errorf("workflow %q not found", id)
+		}
+		return wf, nil
+	}
+	s.WorkflowEngine = engine
+	s.WorkflowService = workflow.NewService(workflowStore, engine, nil)
+	s.WorkflowScheduler = workflow.NewScheduler(s.WorkflowService)
 	return s, nil
 }
 
 func (s *Services) Close() error {
+	if s.WorkflowScheduler != nil {
+		s.WorkflowScheduler.Close()
+	}
+	if s.WorkflowService != nil {
+		s.WorkflowService.Close()
+	}
 	if s.DB != nil {
 		return s.DB.Close()
 	}
@@ -142,4 +181,38 @@ func (s *Services) AgentsSnapshot() *agent.Registry {
 	s.agentMu.RLock()
 	defer s.agentMu.RUnlock()
 	return s.Agents
+}
+
+// AskLLM is the small non-agent LLM entry point used by workflow llm nodes and
+// by llm.ask inside Starlark. It intentionally does not expose tools.
+func (s *Services) AskLLM(ctx context.Context, prompt, providerName, modelName string) (string, error) {
+	override := &agent.ModelRef{Provider: providerName, Model: modelName}
+	prov, model, err := s.ProviderFor(&agent.Definition{Name: "workflow"}, override)
+	if err != nil {
+		return "", err
+	}
+	resp, err := prov.Chat(ctx, &provider.ChatRequest{
+		Model: model, MaxTokens: 4096,
+		Messages: []provider.Message{{Role: "user", Parts: []provider.Part{{Type: "text", Text: prompt}}}},
+	})
+	if err != nil {
+		return "", err
+	}
+	return resp.Message.Text(), nil
+}
+
+// ReplaceWorkflows atomically swaps workflow definitions and reloads cron triggers.
+func (s *Services) ReplaceWorkflows(registry *workflow.Registry) {
+	s.workflowMu.Lock()
+	s.Workflows = registry
+	s.workflowMu.Unlock()
+	if s.WorkflowScheduler != nil {
+		s.WorkflowScheduler.Reload(registry.SnapshotMap())
+	}
+}
+
+func (s *Services) WorkflowsSnapshot() *workflow.Registry {
+	s.workflowMu.RLock()
+	defer s.workflowMu.RUnlock()
+	return s.Workflows
 }

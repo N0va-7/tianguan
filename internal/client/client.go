@@ -134,6 +134,10 @@ func (c *Client) PostJSON(ctx context.Context, path string, body any, out any) e
 	return c.DoJSON(ctx, http.MethodPost, path, body, out)
 }
 
+func (c *Client) PutJSON(ctx context.Context, path string, body any, out any) error {
+	return c.DoJSON(ctx, http.MethodPut, path, body, out)
+}
+
 func (c *Client) DeleteJSON(ctx context.Context, path string, out any) error {
 	return c.DoJSON(ctx, http.MethodDelete, path, nil, out)
 }

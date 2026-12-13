@@ -68,6 +68,24 @@ func (h *Hub) PublishSession(rootSessionID string, ev session.Event) {
 	h.publish(targets, ev.Type, channel, ev.Data)
 }
 
+// PublishWorkflow mirrors workflow events to the workflow definition channel
+// and the individual run channel. Subscribers can therefore follow either an
+// entire playbook or one execution.
+func (h *Hub) PublishWorkflow(workflowID, runID, typ string, data map[string]any) {
+	targets := map[string]bool{}
+	channel := "workflow:" + workflowID
+	if workflowID != "" {
+		targets[channel] = true
+	}
+	if runID != "" {
+		targets["workflow-run:"+runID] = true
+	}
+	if len(targets) == 0 {
+		targets["workflow:*"] = true
+	}
+	h.publish(targets, typ, channel, data)
+}
+
 func (h *Hub) PublishChannel(channel, typ string, data map[string]any) {
 	h.publish(map[string]bool{channel: true}, typ, channel, data)
 }

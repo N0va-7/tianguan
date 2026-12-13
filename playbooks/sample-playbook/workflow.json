@@ -1,0 +1,33 @@
+{
+  "name": "sample-playbook",
+  "description": "Deterministic sample playbook: normalize a message, branch on severity, and produce a concise report object.",
+  "start": "normalize",
+  "nodes": [
+    {
+      "id": "normalize",
+      "type": "starlark",
+      "timeout_s": 5,
+      "code": "text = str(inputs.get('message', ''))\nlower = text.lower()\nseverity = 'high' if ('critical' in lower or 'malicious' in lower) else 'info'\noutputs['message'] = text\noutputs['severity'] = severity\noutputs['word_count'] = len(text.split()) if text else 0"
+    },
+    {
+      "id": "severity_gate",
+      "type": "branch",
+      "select_key": "severity"
+    },
+    {
+      "id": "report",
+      "type": "starlark",
+      "timeout_s": 5,
+      "code": "outputs['report'] = {'severity': inputs.get('severity', 'unknown'), 'message': inputs.get('message', ''), 'word_count': inputs.get('word_count', 0), 'handled': True}\noutputs['summary'] = '%s/%s words' % (inputs.get('severity', 'unknown'), inputs.get('word_count', 0))"
+    }
+  ],
+  "edges": [
+    {"from": "normalize", "to": "severity_gate", "order": 0, "mapping": {"message": "message", "severity": "severity", "word_count": "word_count"}},
+    {"from": "severity_gate", "to": "report", "order": 0, "label": "high", "mapping": {"message": "message", "severity": "severity", "word_count": "word_count"}},
+    {"from": "severity_gate", "to": "report", "order": 1, "label": "", "mapping": {"message": "message", "severity": "severity", "word_count": "word_count"}}
+  ],
+  "triggers": [
+    {"type": "manual"},
+    {"type": "webhook"}
+  ]
+}

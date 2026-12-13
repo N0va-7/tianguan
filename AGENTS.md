@@ -6,6 +6,7 @@ Run these before considering code changes complete:
 
 ```sh
 go test ./...
+go test -race ./...
 go vet ./...
 go build -o bin/tianguan ./cmd/tianguan
 ```
@@ -18,3 +19,7 @@ export TIANGUAN_HOME="$(mktemp -d)"
 ```
 
 Never print or commit secret values. `tianguan secret list` must only show secret names.
+
+## Workflow smoke tests
+
+M4+ workflow validation should exercise the embedded `sample-playbook` through an isolated server home: `test-node`, manual run, webhook trigger, cron trigger, and SSE `workflow:*` events. Do not print API tokens while validating.

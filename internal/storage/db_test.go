@@ -35,7 +35,7 @@ func TestOpenMigratesAndIsIdempotent(t *testing.T) {
 	if err := db.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatalf("schema version: %v", err)
 	}
-	if version != 1 {
-		t.Fatalf("want schema v1, got v%d", version)
+	if version != 2 {
+		t.Fatalf("want schema v2, got v%d", version)
 	}
 }

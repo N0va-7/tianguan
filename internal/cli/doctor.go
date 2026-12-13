@@ -10,6 +10,7 @@ import (
 	"tianguan/internal/config"
 	"tianguan/internal/secrets"
 	"tianguan/internal/storage"
+	"tianguan/internal/workflow"
 )
 
 type checkResult struct {
@@ -123,6 +124,18 @@ func runDoctorChecks() []checkResult {
 	} else {
 		os.Remove(probe)
 		checks = append(checks, checkResult{Name: "outputs", OK: true, Detail: paths.Outputs})
+	}
+
+	// 6. workflow definitions parse/validate
+	if registry, err := workflow.Load(paths.Workflows, "."); err != nil {
+		checks = append(checks, checkResult{
+			Name: "workflows", OK: false, Detail: err.Error(),
+			FixHint: "fix the reported workflow.json or move it out of " + paths.Workflows,
+		})
+	} else {
+		checks = append(checks, checkResult{
+			Name: "workflows", OK: true, Detail: fmt.Sprintf("%d workflow definitions", len(registry.List())),
+		})
 	}
 
 	return checks

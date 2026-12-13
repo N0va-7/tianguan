@@ -154,9 +154,10 @@ CREATE TABLE case_links (
 CREATE TABLE workflow_executions (
   id TEXT PRIMARY KEY,
   workflow_id TEXT NOT NULL,
-  trigger_type TEXT NOT NULL,     -- manual|cron|webhook|syslog|test
-  status TEXT NOT NULL,           -- running|done|error|cancelled
+  trigger_type TEXT NOT NULL,     -- manual|cron|webhook|syslog
+  status TEXT NOT NULL,           -- queued|running|done|error|cancelled
   inputs_json TEXT NOT NULL DEFAULT '{}',
+  result_json TEXT,               -- 终节点 payload(多终节点时为 {"terminals": [...]})
   error TEXT,
   started_at TEXT NOT NULL,
   finished_at TEXT
@@ -248,7 +249,7 @@ base:`http://127.0.0.1:7717/api`(默认端口 **7717**,config `server.port` 可�
 | PUT `/workflow/{id}` | 创建/更新 `{workflow: {...}, markdown?}`;写文件+重载触发器 |
 | DELETE `/workflow/{id}` | 删除文件与执行历史 |
 | POST `/workflow/validate` | `{workflow}` → `{valid, errors[]}`;含 starlark compile 检查 |
-| POST `/workflow/{id}/run` | `{inputs}` → `{run_id}`(异步) |
+| POST `/workflow/{id}/run` | `{inputs}` → `202 {run_id, workflow_id, status}`(异步) |
 | POST `/workflow/{id}/trigger` | **webhook 入口**,body 即 inputs;响应同 run |
 | GET `/workflow/run/{run_id}` | 执行详情+节点明细 |
 | GET `/workflow/{id}/runs` | 历史列表 |
@@ -375,6 +376,7 @@ agent: agent list|show|reload
   "name": "alert-triage",
   "description": "告警接入富化研判",
   "start": "extract",
+  "permission_mode": "acceptEdits",  // 可选;workflow headless 工具权限,默认 acceptEdits
   "nodes": [
     {
       "id": "extract",
@@ -413,7 +415,7 @@ agent: agent list|show|reload
 
 ### 5.1 校验规则(validate 必查)
 
-1. `start` 存在;node id 唯一;edge 端点存在。
+1. `start` 存在;node id 唯一;edge 端点存在。workflow id 不得使用 API 保留字 `run/validate/test-node/listeners`。
 2. 每条 edge `mapping` 非空(纯控制流映射 `{"_edge": "_edge"}` 并上游补写该 key)。
 3. `branch/loop` 必须有 `select_key`;空 label 边至多一条。
 4. 非互斥多入边节点必须 `join: true`(互斥=全部来自同一 branch/loop 的不同 label)。
@@ -431,7 +433,7 @@ agent: agent list|show|reload
 | `tool.run_safe(name, **kwargs)` | fn | 返回 `{"success","text","obj","error"}` 永不抛 |
 | `llm.ask(prompt, model=None)` | fn | 返回 str |
 | `json.encode/decode` | module | |
-| `time.now/parse/format` | module(自实现) | |
+| `time.now/parse/format` | module;同时兼容 go.starlark 的 `parse_time`,`format(t, layout)` | |
 
 **禁止**:无文件/网络/os 访问(沙箱);需 IO 一律走 tool(权限受控)。
 
@@ -488,8 +490,8 @@ agent: agent list|show|reload
 | `session.status` | `{session_id, status, usage}` |
 | `tool.call` / `tool.result` | `{session_id, tool, call_id, args_digest}` / `{success, duration_ms}` |
 | `agent.delegation` | `{status, parent_session_id, child_session_id, parent_agent, agent, depth, error?}`;status: started|completed|failed |
-| `workflow.run` | `{run_id, workflow_id, status}` |
-| `workflow.node` | `{run_id, node_id, seq, status, duration_ms}` |
+| `workflow.run` | `{run_id, workflow_id, status}`;channel: `workflow:<workflow_id>`,镜像到 `workflow-run:<run_id>` |
+| `workflow.node` | `{run_id, workflow_id, node_id, seq, status, duration_ms, error?}`;channel 同 `workflow.run` |
 | `case.event` | case_events 行 |
 | `task.status` | `{task_id, status}` |
 | `alert.new` | alert 摘要 |
