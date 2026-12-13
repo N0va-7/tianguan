@@ -210,3 +210,20 @@ func TestExecuteCallValidatesArguments(t *testing.T) {
 		t.Fatalf("schema validation should reject missing path: %+v", res)
 	}
 }
+
+func TestDelegatedSubagentToolWhitelistIsNarrowed(t *testing.T) {
+	fx := newRunnerFixture(t)
+	triage, ok := fx.runner.Agents.Get("triage-analyst")
+	if !ok {
+		t.Fatal("triage-analyst missing")
+	}
+	_, available := fx.runner.schemasFor(triage, RunOptions{})
+	if _, ok := available["websearch"]; !ok {
+		t.Fatal("expected narrowed active tool websearch")
+	}
+	for _, name := range []string{"file_read", "grep", "bash", "delegate_task"} {
+		if _, ok := available[name]; ok {
+			t.Fatalf("%s must not be exposed to triage-analyst", name)
+		}
+	}
+}

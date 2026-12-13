@@ -73,6 +73,7 @@ func OpenLocal(workdir string) (*Services, error) {
 		Agents: agentRegistry, Tools: toolRegistry, Session: sessionStore,
 	}
 	runner := session.NewRunner(sessionStore, agentRegistry, toolRegistry, s.ProviderFor)
+	runner.Runtime = s
 	runner.MaxSteps = cfg.Limits.MaxSteps
 	runner.ToolOutputBytes = cfg.Limits.ToolOutputBytes
 	s.Runner = runner

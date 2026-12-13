@@ -21,6 +21,9 @@ type Runner struct {
 	ProviderFor     ProviderForFunc
 	MaxSteps        int
 	ToolOutputBytes int
+	// Runtime is exposed to tools that need runtime services (notably
+	// delegate_task). It is intentionally typed as any to avoid package cycles.
+	Runtime any
 
 	mu       sync.Mutex
 	runLocks map[string]*sync.Mutex
@@ -35,6 +38,8 @@ type RunOptions struct {
 	DisallowedTools []string
 	ResponseSchema  map[string]any
 	Emit            func(Event)
+	// Depth is internal delegation state. Root sessions are depth 0.
+	Depth int
 }
 
 type Event struct {
@@ -140,7 +145,7 @@ func (r *Runner) Run(ctx context.Context, sessionID, prompt string, opts RunOpti
 		}
 		req := &provider.ChatRequest{
 			Model:          model,
-			System:         systemPrompt(def),
+			System:         agent.BuildSystemPrompt(def, r.Agents),
 			Messages:       toProviderMessages(stored),
 			Tools:          toolSchemas,
 			MaxTokens:      4096,
@@ -181,7 +186,7 @@ func (r *Runner) Run(ctx context.Context, sessionID, prompt string, opts RunOpti
 		resultParts := make([]provider.Part, 0, len(calls))
 		for _, call := range calls {
 			emit(opts.Emit, "tool.call", map[string]any{"session_id": sessionID, "tool": call.Name, "call_id": call.ID})
-			res := r.executeCall(ctx, sess, def, available, call, opts.Permission)
+			res := r.executeCallWithRuntime(ctx, sess, def, available, call, opts)
 			part := provider.Part{Type: "tool_result", ToolResult: &provider.ToolResult{CallID: call.ID, Success: res.Success, Output: res.Output, Error: res.Error}}
 			resultParts = append(resultParts, part)
 			emit(opts.Emit, "tool.result", map[string]any{"session_id": sessionID, "tool": call.Name, "call_id": call.ID, "success": res.Success, "error": res.Error})
@@ -219,6 +224,14 @@ func (r *Runner) schemasFor(def *agent.Definition, opts RunOptions) ([]provider.
 }
 
 func (r *Runner) executeCall(ctx context.Context, sess *Session, def *agent.Definition, available map[string]tool.Tool, call provider.ToolCall, perm *tool.PermissionChecker) *tool.Result {
+	return r.executeCallWithRuntime(ctx, sess, def, available, call, RunOptions{Permission: perm})
+}
+
+func (r *Runner) executeCallWithRuntime(ctx context.Context, sess *Session, def *agent.Definition, available map[string]tool.Tool, call provider.ToolCall, opts RunOptions) *tool.Result {
+	perm := opts.Permission
+	if perm == nil {
+		perm, _ = tool.NewPermissionChecker(tool.ModeDefault, nil, nil, true)
+	}
 	t, ok := available[call.Name]
 	if !ok {
 		if _, registered := r.Tools.Get(call.Name); registered {
@@ -233,13 +246,43 @@ func (r *Runner) executeCall(ctx context.Context, sess *Session, def *agent.Defi
 	if err := tool.ValidateArgs(t.Schema(), call.Args); err != nil {
 		return &tool.Result{Success: false, Error: err.Error()}
 	}
-	execCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	timeout := 90 * time.Second
+	if call.Name == "delegate_task" {
+		timeout = 10 * time.Minute
+	}
+	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	limit := r.ToolOutputBytes
 	if limit <= 0 {
 		limit = 51200
 	}
-	res, err := t.Execute(execCtx, &tool.Context{SessionID: sess.ID, AgentName: def.Name, WorkDir: sess.WorkDir, Perm: perm}, call.Args)
+	delegation := &tool.DelegationOptions{
+		MaxSteps:        opts.MaxSteps,
+		MaxBudgetUSD:    opts.MaxBudgetUSD,
+		AllowedTools:    append([]string(nil), opts.AllowedTools...),
+		DisallowedTools: append([]string(nil), opts.DisallowedTools...),
+		Emit: func(ev tool.Event) {
+			emit(opts.Emit, ev.Type, ev.Data)
+		},
+	}
+	if opts.ModelOverride != nil {
+		delegation.ModelProvider = opts.ModelOverride.Provider
+		delegation.Model = opts.ModelOverride.Model
+	}
+	toolCtx := &tool.Context{
+		SessionID:  sess.ID,
+		AgentName:  def.Name,
+		WorkDir:    sess.WorkDir,
+		CaseID:     sess.CaseID,
+		Perm:       perm,
+		Runtime:    r.Runtime,
+		Depth:      opts.Depth,
+		Delegation: delegation,
+	}
+	toolCtx.Emit = func(ev tool.Event) {
+		emit(opts.Emit, ev.Type, ev.Data)
+	}
+	res, err := t.Execute(execCtx, toolCtx, call.Args)
 	if err != nil {
 		return &tool.Result{Success: false, Error: err.Error()}
 	}
@@ -258,14 +301,6 @@ func toProviderMessages(stored []StoredMessage) []provider.Message {
 		out = append(out, provider.Message{Role: msg.Role, Parts: msg.Parts})
 	}
 	return out
-}
-
-func systemPrompt(def *agent.Definition) string {
-	prompt := def.PromptText
-	if prompt == "" {
-		prompt = def.Prompt
-	}
-	return fmt.Sprintf("你是 %s(%s)。%s\n\n%s", def.Name, def.DisplayName, def.Description, prompt)
 }
 
 func emit(fn func(Event), typ string, data map[string]any) {

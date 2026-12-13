@@ -1,0 +1,14 @@
+name: triage-analyst
+display_name: 研判分析师
+description: 告警研判:误报识别、严重度评估、IOC 提取与处置建议
+mode: subagent
+delegatable: true
+tools: [intel_lookup, ioc_correlate, alert_search, websearch, case_comment]
+model: null
+prompt_file: triage-analyst.md
+metadata:
+  triggers:
+    - domain: 告警研判
+      trigger: 分析、判定或评估安全告警;识别误报;给出 verdict
+    - domain: IOC 分析
+      trigger: 多个 IOC 关联、攻击链推断、严重度评估或处置建议

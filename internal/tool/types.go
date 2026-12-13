@@ -26,9 +26,39 @@ type Context struct {
 	SessionID string
 	AgentName string
 	WorkDir   string
+	CaseID    *string
 	Perm      *PermissionChecker
 	Emit      func(Event)
 	Runtime   any
+	// Depth is the delegation depth of the session executing this tool. The
+	// root session is depth 0; delegate_task increments it for child sessions.
+	Depth int
+	// Delegation carries the effective run limits/tool selection into child
+	// sessions. It is populated by the session runner for delegate_task.
+	Delegation *DelegationOptions
+}
+
+type DelegateRequest struct {
+	Agent   string `json:"agent"`
+	Task    string `json:"task"`
+	Context string `json:"context,omitempty"`
+}
+
+type DelegationOptions struct {
+	ModelProvider   string
+	Model           string
+	MaxSteps        int
+	MaxBudgetUSD    float64
+	AllowedTools    []string
+	DisallowedTools []string
+	Emit            func(Event)
+}
+
+// DelegationRuntime is implemented by the local runtime. Keeping the narrow
+// interface here lets delegate_task live in the builtin tool group without an
+// import cycle into session/runtime.
+type DelegationRuntime interface {
+	Delegate(ctx context.Context, tc *Context, req DelegateRequest) (*Result, error)
 }
 
 type Result struct {

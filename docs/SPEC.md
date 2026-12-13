@@ -486,6 +486,7 @@ agent: agent list|show|reload
 | `session.part` | `{session_id, message_id, part: {type, content...}, delta?}` |
 | `session.status` | `{session_id, status, usage}` |
 | `tool.call` / `tool.result` | `{session_id, tool, call_id, args_digest}` / `{success, duration_ms}` |
+| `agent.delegation` | `{status, parent_session_id, child_session_id, parent_agent, agent, depth, error?}`;status: started|completed|failed |
 | `workflow.run` | `{run_id, workflow_id, status}` |
 | `workflow.node` | `{run_id, node_id, seq, status, duration_ms}` |
 | `case.event` | case_events 行 |
@@ -546,6 +547,8 @@ prompt_file: triage-analyst.md # 与 yaml 同目录;或内联 prompt: |
 metadata:                      # 委派提示(可选)
   triggers: [{domain: 告警研判, trigger: 分析/判定告警}]
 ```
+
+`delegate_task` 参数契约:`{agent, task, context?}`,`agent` 必须指向已注册且 `delegatable: true` 的非 primary Agent。调用会创建独立子 session(独立消息、工具白名单与 usage),同步等待其完成并把最终文本作为 tool_result 回传;`agent.delegation` 事件记录 started/completed/failed 与 parent/child session 关系。委派最大深度 3,禁止自我委派;子 session 继承调用时的权限模式、CLI 工具收窄与步数/预算限制。
 
 ### 8.4 SKILL.md frontmatter
 
