@@ -1,0 +1,12 @@
+name: sentinel
+display_name: 哨兵
+description: 主编排 Agent:理解用户意图、使用本地工具完成安全分析辅助任务并汇总结论
+mode: primary
+delegatable: false
+tools: ["*"]
+model: null
+prompt_file: sentinel.md
+metadata:
+  triggers:
+    - domain: 通用安全分析
+      trigger: 用户直接发起研判、排查或分析请求

@@ -2,6 +2,8 @@
 package cli
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 )
 
@@ -23,6 +25,17 @@ func rootCmd() *cobra.Command {
 			"agent-driven triage and incident response, all exposed through a machine-first CLI.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			if gf.outputFormat == "" {
+				return nil
+			}
+			switch OutputFormat(gf.outputFormat) {
+			case FormatText, FormatJSON, FormatStreamJSON:
+				return nil
+			default:
+				return fmt.Errorf("invalid --output-format %q", gf.outputFormat)
+			}
+		},
 	}
 
 	pf := root.PersistentFlags()
@@ -35,6 +48,10 @@ func rootCmd() *cobra.Command {
 		versionCmd(),
 		doctorCmd(),
 		configCmd(),
+		execCmd(),
+		agentCmd(),
+		sessionCmd(),
+		secretCmd(),
 	)
 	return root
 }
