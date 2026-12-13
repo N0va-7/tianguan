@@ -73,7 +73,7 @@ func ExecuteStarlark(ctx context.Context, code string, inputs map[string]any, ca
 		"json":    starlarkjson.Module,
 		"time":    workflowTimeModule(),
 	}
-	_, err = starlark.ExecFile(thread, "node.star", code, predeclared)
+	_, err = starlark.ExecFileOptions(starlarkFileOptions(), thread, "node.star", code, predeclared)
 	printMu.Lock()
 	stdout := strings.Join(printLines, "\n")
 	if stdoutTruncated {

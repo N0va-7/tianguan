@@ -130,9 +130,7 @@ func collectStrings(v any, out *[]string) {
 	case string:
 		*out = append(*out, x)
 	case []string:
-		for _, item := range x {
-			*out = append(*out, item)
-		}
+		*out = append(*out, x...)
 	case []any:
 		for _, item := range x {
 			collectStrings(item, out)

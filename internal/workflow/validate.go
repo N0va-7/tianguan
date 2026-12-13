@@ -110,9 +110,7 @@ func Validate(w *Workflow) []string {
 		if node.ID == w.Start {
 			continue // start inputs are caller-supplied and intentionally open
 		}
-		for _, problem := range validateNodeTemplates(node, availableInputs[node.ID]) {
-			errs = append(errs, problem)
-		}
+		errs = append(errs, validateNodeTemplates(node, availableInputs[node.ID])...)
 	}
 	for i, trig := range w.Triggers {
 		switch trig.Type {
@@ -167,7 +165,7 @@ func validateNode(node Node) []string {
 	case "starlark":
 		need(node.Code, "code")
 		if node.Code != "" {
-			if _, err := syntax.Parse(node.ID+".star", node.Code, 0); err != nil {
+			if _, err := starlarkFileOptions().Parse(node.ID+".star", node.Code, 0); err != nil {
 				errs = append(errs, fmt.Sprintf("node %q starlark compile: %v", node.ID, err))
 			}
 		}
@@ -320,4 +318,8 @@ func EffectiveID(w *Workflow) string {
 		return w.ID
 	}
 	return w.Name
+}
+
+func starlarkFileOptions() *syntax.FileOptions {
+	return syntax.LegacyFileOptions()
 }

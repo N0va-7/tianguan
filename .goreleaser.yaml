@@ -1,0 +1,58 @@
+version: 2
+
+project_name: tianguan
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: tianguan
+    main: ./cmd/tianguan
+    binary: tianguan
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ignore:
+      - goos: windows
+        goarch: arm64
+    ldflags:
+      - -s -w
+      - -X tianguan/internal/cli.Version={{ .Version }}
+      - -X tianguan/internal/cli.Commit={{ .Commit }}
+      - -X tianguan/internal/cli.Date={{ .Date }}
+    flags:
+      - -trimpath
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - install.sh
+      - skills/**/*
+
+checksum:
+  name_template: "checksums.txt"
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+changelog:
+  use: github-native
+
+release:
+  draft: false
+  prerelease: auto
