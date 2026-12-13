@@ -1,5 +1,8 @@
 # tianguan（天关）
 
+[![ci](https://github.com/N0va-7/tianguan/actions/workflows/ci.yml/badge.svg)](https://github.com/N0va-7/tianguan/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/N0va-7/tianguan)](https://github.com/N0va-7/tianguan/releases)
+
 个人安全分析中枢：告警接入、威胁情报、Agent 驱动的研判与应急响应，全部通过**机器优先（machine-first）的 CLI** 暴露，既给人用，也给外部 AI Agent 用。
 
 > tianguan is a personal security-analysis hub: alert intake, threat intel, agent-driven triage and incident response — all exposed through a machine-first CLI designed to be operated by both humans and external AI agents.
