@@ -59,11 +59,13 @@ OpenAI-compatible 端点（LiteLLM proxy、Ollama、各类网关）用 `type: "o
 # 3. 本地模式直接跑（不需要 server）
 tianguan exec --local 'Reply exactly: ok'
 
-# 4. 或启动服务，走完整 API/SSE 路径
-tianguan serve                                   # 前台运行，默认 127.0.0.1:7717
-tianguan admin bootstrap admin 'your-password'   # 另开终端；创建首个用户并写入 API token
+# 4. 后台启动服务，走完整 API/SSE 路径
+tianguan start                                   # 守护进程模式；serve 则为前台运行
+tianguan status                                  # pid + /api/health 探测
+tianguan admin bootstrap admin 'your-password'   # 创建首个用户并写入 API token
 tianguan exec '用一句话说明你能做什么'
 tianguan events --channels 'session:<id>'        # 实时观察 SSE 事件流
+tianguan logs -f                                 # 跟踪服务日志；stop/restart 控制生命周期
 ```
 
 ## 概念速览

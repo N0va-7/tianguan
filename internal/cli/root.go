@@ -65,6 +65,11 @@ func rootCmd() *cobra.Command {
 		hostCmd(),
 		sshCmd(),
 		skillCmd(),
+		startCmd(),
+		stopCmd(),
+		restartCmd(),
+		statusCmd(),
+		logsCmd(),
 	)
 	return root
 }
